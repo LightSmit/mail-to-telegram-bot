@@ -1,5 +1,5 @@
 import { t } from '../i18n'
-import type { PlanInfo } from '../PlanSection'
+import type { PlanInfo } from '../plan'
 import { displayName, statusLabel, statusTone, type Account } from '../types'
 import { Avatar, Group, Icon, ScreenHeader, StatusLine } from '../ui'
 

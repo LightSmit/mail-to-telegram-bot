@@ -3,12 +3,13 @@ import './App.css'
 import { initData, launchParam, showBackButton } from './telegram'
 import { lang, rememberLang, t, type Lang } from './i18n'
 import { LOGIN_TIMEOUT_MS, describeError, errorText, request, sleep } from './api'
-import { withDefaults, type MailFilters } from './FiltersPanel'
+import { withDefaults, type MailFilters } from './mailFilters'
 import type { NotificationSettings } from './NotificationsSection'
 import { MailboxView, MessageView } from './MailboxView'
-import { hasPro, type PlanInfo } from './PlanSection'
+import { hasPro, type PlanInfo } from './plan'
 import type { ReferralInfo } from './ReferralSection'
-import { Sky, loadSkyEnabled, saveSkyEnabled } from './Sky'
+import { Sky } from './Sky'
+import { loadSkyEnabled, saveSkyEnabled } from './skySettings'
 import type { Account, Forwarding, NoticeKind } from './types'
 import { Icon, Notice } from './ui'
 import { Home, Onboarding } from './screens/Home'
@@ -98,42 +99,34 @@ function App() {
     return showBackButton(pop);
   }, [top, pop]);
 
-  const fetchAccounts = async (silent = false) => {
-    try {
-      const response = await request('/accounts');
+  const fetchAccounts = (silent = false): Promise<void> => request('/accounts')
+    .then(async (response) => {
       if (response.ok) {
         setAccounts(await response.json());
         setLoaded(true);
       } else if (!silent) {
         notify('error', await errorText(response, t.loadMailboxesFailed));
       }
-    } catch (error) {
+    })
+    .catch((error: unknown) => {
       if (!silent) notify('error', describeError(error));
-    } finally {
-      setLoading(false);
-    }
-  };
+    })
+    .finally(() => setLoading(false));
 
-  const fetchPlan = async (): Promise<PlanInfo | null> => {
-    try {
-      const response = await request('/plan');
+  const fetchPlan = (): Promise<PlanInfo | null> => request('/plan')
+    .then(async (response) => {
       if (!response.ok) return null;
       const info: PlanInfo = await response.json();
       setPlan(info);
       return info;
-    } catch {
-      return null;
-    }
-  };
+    })
+    .catch(() => null);
 
-  const fetchJson = async <T,>(path: string, set: (value: T) => void) => {
-    try {
-      const response = await request(path);
+  const fetchJson = <T,>(url: string, set: (value: T) => void): Promise<void> => request(url)
+    .then(async (response) => {
       if (response.ok) set(await response.json());
-    } catch {
-      // без связи раздел просто не показываем
-    }
-  };
+    })
+    .catch(() => { /* без связи раздел просто не показываем */ });
 
   useEffect(() => {
     fetchAccounts();

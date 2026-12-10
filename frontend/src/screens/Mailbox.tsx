@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { t } from '../i18n'
-import { isPaused, withDefaults, type MailFilters } from '../FiltersPanel'
+import { isPaused, withDefaults, type MailFilters } from '../mailFilters'
 import { displayName, formatPauseEnd, rulesCount, statusLabel, statusTone, type Account } from '../types'
 import { Avatar, Group, Icon, Row, ScreenHeader, Sheet, StatusLine, SwitchRow, WheelPicker } from '../ui'
 
@@ -32,6 +32,7 @@ export function MailboxScreen({ account, onBack, onOpenMails, onFilters, onGroup
   const [confirming, setConfirming] = useState(false);
   // Шторка выбора длительности паузы: индекс строки барабана или null - закрыта
   const [pauseChoice, setPauseChoice] = useState<number | null>(null);
+  const [pausePreviewAt, setPausePreviewAt] = useState(0);
   const forward = Boolean(account.forwardAddress);
   const paused = isPaused(filters);
 
@@ -103,7 +104,14 @@ export function MailboxScreen({ account, onBack, onOpenMails, onFilters, onGroup
           checked={paused}
           disabled={busy}
           // Включение - сначала выбор длительности, выключение - сразу
-          onChange={(value) => (value ? setPauseChoice(DEFAULT_PAUSE) : toggle({ paused: false, pausedUntil: null }))}
+          onChange={(value) => {
+            if (value) {
+              setPausePreviewAt(Date.now());
+              setPauseChoice(DEFAULT_PAUSE);
+            } else {
+              void toggle({ paused: false, pausedUntil: null });
+            }
+          }}
         />
         <SwitchRow
           icon="list"
@@ -163,11 +171,14 @@ export function MailboxScreen({ account, onBack, onOpenMails, onFilters, onGroup
       {pauseChoice !== null && (
         <Sheet title={t.pauseSheetTitle} onClose={() => setPauseChoice(null)}>
           <p className="sheet-lede">{t.pauseSheetLede}</p>
-          <WheelPicker options={t.pauseOptions} value={pauseChoice} onChange={setPauseChoice} label={t.pauseSheetTitle} />
+          <WheelPicker options={t.pauseOptions} value={pauseChoice} onChange={(value) => {
+            setPausePreviewAt(Date.now());
+            setPauseChoice(value);
+          }} label={t.pauseSheetTitle} />
           <p className="sheet-preview">
             {PAUSE_DURATIONS[pauseChoice] == null
               ? t.pausedForever
-              : t.pausedUntil(formatPauseEnd(Date.now() + (PAUSE_DURATIONS[pauseChoice] ?? 0)))}
+              : t.pausedUntil(formatPauseEnd(pausePreviewAt + (PAUSE_DURATIONS[pauseChoice] ?? 0), new Date(pausePreviewAt)))}
           </p>
           <button type="button" className="primary big" disabled={busy} onClick={() => applyPause(pauseChoice)}>
             <Icon name="pause" size={18} /> {t.pauseApply}

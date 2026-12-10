@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Request } from '../api'
+import { formatListDate, MAIL_TIMEOUT_MS, readError, setStar } from '../mailUtils'
 import { t } from '../i18n'
-import {
-  formatListDate, MAIL_TIMEOUT_MS, MessageView, readError, setStar, StarButton,
-  type MailItem, type Request,
-} from '../MailboxView'
+import { MessageView, StarButton, type MailItem } from '../MailboxView'
 import { showBackButton } from '../telegram'
 import type { Account } from '../types'
 import { Avatar, Icon, ScreenHeader } from '../ui'
@@ -59,9 +58,10 @@ interface OpenMessage {
 export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onUpgrade, onOpenMailbox, onBack }: Props) {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
+  const [revision, setRevision] = useState(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [groups, setGroups] = useState<SearchGroup[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ key: string; groups: SearchGroup[] } | null>(null);
+  const [starError, setStarError] = useState<{ key: string; message: string } | null>(null);
   const [open, setOpen] = useState<OpenMessage | null>(null);
   const requestId = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -72,33 +72,45 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
 
   // Ищем, когда пользователь перестал печатать
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(input.trim()), 600);
+    const next = input.trim();
+    if (next === query) return;
+    const timer = setTimeout(() => {
+      ++requestId.current;
+      setQuery(next);
+      setRevision((value) => value + 1);
+      setStarError(null);
+    }, 600);
     return () => clearTimeout(timer);
-  }, [input]);
+  }, [input, query]);
 
   useEffect(() => showBackButton(() => (open ? setOpen(null) : onBack())), [open, onBack]);
 
   // Каждый ящик ищется отдельным запросом: медленный ящик не задерживает остальные
   const searchKey = mailboxes.map((account) => account.id).join(',');
+  const resultKey = JSON.stringify([pro, query, unreadOnly, searchKey, revision]);
+  const activeSearch = pro && Boolean(query || unreadOnly);
+  const pendingGroups: SearchGroup[] = mailboxes.map((account) => ({
+    accountId: account.id, email: account.email, name: account.name, loading: true, total: 0, items: [],
+  }));
+  const groups = !activeSearch ? null : result?.key === resultKey ? result.groups : pendingGroups;
+  const error = starError?.key === resultKey ? starError.message : null;
+
   useEffect(() => {
     const id = ++requestId.current;
-    setError(null);
-    if (!pro || (!query && !unreadOnly)) {
-      setGroups(null);
-      return;
-    }
+    if (!activeSearch) return;
     const patch = (accountId: number, value: Partial<SearchGroup>) => {
       if (id !== requestId.current) return;
-      setGroups((current) => current && current.map((group) => (group.accountId === accountId ? { ...group, ...value } : group)));
+      setResult((current) => ({
+        key: resultKey,
+        groups: (current?.key === resultKey ? current.groups : pendingGroups)
+          .map((group) => group.accountId === accountId ? { ...group, ...value } : group),
+      }));
     };
-    setGroups(mailboxes.map((account) => ({
-      accountId: account.id, email: account.email, name: account.name, loading: true, total: 0, items: [],
-    })));
     const params = new URLSearchParams({ folder: 'inbox', offset: '0', limit: String(PER_MAILBOX) });
     if (query) params.set('q', query);
     if (unreadOnly) params.set('unread', 'true');
     // Шаг 1 - поиск силами почты (мгновенно), шаг 2 - перебор свежих писем по части слова
-    mailboxes.forEach(async (account) => {
+    mailboxes.forEach((account) => {
       const fetchPage = async (cursor?: number): Promise<SearchPage | string> => {
         const stepParams = new URLSearchParams(params);
         if (cursor) stepParams.set('cursor', String(cursor));
@@ -110,8 +122,8 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
         const known = new Set(first.map((item) => item.uid));
         return [...first, ...second.filter((item) => !known.has(item.uid))].sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
       };
-      try {
-        const first = await fetchPage();
+      void fetchPage().then(async (first) => {
+        if (id !== requestId.current) return;
         if (typeof first === 'string') {
           patch(account.id, { loading: false, error: first });
           return;
@@ -138,26 +150,33 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
         } catch {
           patch(account.id, { scanning: false, partial: true });
         }
-      } catch {
+      }).catch(() => {
         patch(account.id, { loading: false, error: t.mailServerTimeout });
-      }
+      });
     });
+    return () => { requestId.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, unreadOnly, pro, searchKey]);
+  }, [query, unreadOnly, pro, searchKey, revision]);
 
   const update = (accountId: number, uid: number, patch: Partial<MailItem>) =>
-    setGroups((current) => current && current.map((group) => (group.accountId !== accountId ? group : {
-      ...group,
-      items: group.items.map((item) => (item.uid === uid ? { ...item, ...patch } : item)),
-    })));
+    setResult((current) => current?.key === resultKey ? {
+      ...current,
+      groups: current.groups.map((group) => (group.accountId !== accountId ? group : {
+        ...group,
+        items: group.items.map((item) => (item.uid === uid ? { ...item, ...patch } : item)),
+      })),
+    } : current);
 
   const toggleStar = async (group: SearchGroup, item: MailItem) => {
     if (group.uidValidity == null) return;
+    const id = requestId.current;
     const value = !item.starred;
+    setStarError(null);
     update(group.accountId, item.uid, { starred: value });
     if (!(await setStar(request, group.accountId, 'inbox', group.uidValidity, item.uid, value))) {
+      if (id !== requestId.current) return;
       update(group.accountId, item.uid, { starred: !value });
-      setError(t.starFailed);
+      setStarError({ key: resultKey, message: t.starFailed });
     }
   };
 
@@ -203,7 +222,12 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
           </label>
 
           <div className="chips">
-            <button type="button" className="chip" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((value) => !value)}>
+            <button type="button" className="chip" aria-pressed={unreadOnly} onClick={() => {
+              ++requestId.current;
+              setUnreadOnly((value) => !value);
+              setRevision((value) => value + 1);
+              setStarError(null);
+            }}>
               {t.unread}
             </button>
           </div>

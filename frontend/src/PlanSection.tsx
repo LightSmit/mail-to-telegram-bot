@@ -1,35 +1,8 @@
 import { useState } from 'react'
+import type { PlanInfo, Offer, PlanId } from './plan'
 import { t } from './i18n'
 import { openInvoice } from './telegram'
 
-export type PlanId = 'FREE' | 'PRO' | 'BUSINESS';
-
-export interface Offer {
-  id: string;
-  plan: PlanId;
-  period: 'month' | 'year';
-  stars: number;
-}
-
-export interface PlanInfo {
-  billingEnabled: boolean;
-  plan: PlanId;
-  expiresAt?: number | null;
-  lifetime: boolean;
-  recurring: boolean;
-  trial: boolean;
-  admin: boolean;
-  maxMailboxes: number;
-  offers: Offer[];
-  // Пробный Pro можно включить кнопкой
-  trialAvailable?: boolean;
-  trialDays?: number;
-  // Автопродление выключено, срок дорабатывает, включить можно обратно
-  renewalCancelled?: boolean;
-}
-
-/** Платный тариф: фильтры по отправителям, все письма с поиском, коды подтверждения. */
-export const hasPro = (info: PlanInfo | null): boolean => !info || info.plan !== 'FREE';
 
 interface Props {
   info: PlanInfo;

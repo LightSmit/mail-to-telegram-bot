@@ -4,24 +4,6 @@ import { memo, useMemo } from 'react'
 // в светлой теме Telegram и при «уменьшить движение» выключается через CSS.
 
 const STAR_COUNT = 70;
-const KEY = 'sky';
-
-/** Включен ли фон (запоминается на устройстве). */
-export function loadSkyEnabled(): boolean {
-  try {
-    return localStorage.getItem(KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-export function saveSkyEnabled(enabled: boolean): void {
-  try {
-    localStorage.setItem(KEY, enabled ? 'on' : 'off');
-  } catch {
-    // хранилище недоступно: настройка действует до закрытия приложения
-  }
-}
 
 function makeStars() {
   let seed = 7;

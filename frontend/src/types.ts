@@ -1,5 +1,5 @@
 import { t } from './i18n'
-import { isPaused, type MailFilters } from './FiltersPanel'
+import { isPaused, type MailFilters } from './mailFilters'
 import type { Tone } from './ui'
 
 export type MailboxStatus = 'CONNECTING' | 'OK' | 'ERROR';

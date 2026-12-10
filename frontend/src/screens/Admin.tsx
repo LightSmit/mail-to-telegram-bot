@@ -497,15 +497,15 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
 
-  const reload = useCallback(async () => {
-    const value = await load<UserCard>(`/users/${userId}`, notify);
-    if (value) setCard(value);
-    else setMissing(true);
-  }, [userId, notify]);
-
   useEffect(() => {
-    reload();
-  }, [reload]);
+    let active = true;
+    void load<UserCard>(`/users/${userId}`, notify).then((value) => {
+      if (!active) return;
+      if (value) setCard(value);
+      else setMissing(true);
+    });
+    return () => { active = false; };
+  }, [userId, notify]);
 
   const act = async (path: string, method: 'POST' | 'DELETE', body?: unknown, after?: () => void) => {
     setBusy(true);

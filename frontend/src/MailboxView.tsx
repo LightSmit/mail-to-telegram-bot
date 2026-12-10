@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { formatListDate, MAIL_TIMEOUT_MS, readError, setStar, type Folder } from './mailUtils'
+import { absoluteServerUrl, type Request } from './api'
 import { t } from './i18n'
-import { absoluteServerUrl } from './api'
 import { MailHtml } from './MailHtml'
 import { downloadFile, pdfPreviewSupported, shareMessage, showBackButton } from './telegram'
 import { Icon } from './ui'
 
-type Folder = 'inbox' | 'sent';
 type Sort = 'new' | 'old' | 'sender';
 
 export interface MailItem {
@@ -114,13 +114,6 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export type Request = (
-  path: string,
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE',
-  body?: unknown,
-  timeoutMs?: number,
-) => Promise<Response>;
-
 interface Props {
   account: { id: number; name: string; email: string };
   request: Request;
@@ -134,46 +127,6 @@ interface Props {
 
 const PAGE_SIZE = 30;
 const FREE_PAGE_SIZE = 20;
-// Почтовый сервер может искать долго, особенно в больших ящиках
-export const MAIL_TIMEOUT_MS = 65000;
-
-export async function readError(response: Response, fallback: string): Promise<string> {
-  try {
-    const body = await response.json();
-    if (body && typeof body.error === 'string') return body.error;
-  } catch {
-    // тело не JSON
-  }
-  return `${fallback} (HTTP ${response.status})`;
-}
-
-// Сегодня - время, в этом году - день и месяц, иначе - полная дата
-export function formatListDate(millis?: number | null): string {
-  if (!millis) return '';
-  const date = new Date(millis);
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' });
-  }
-  if (date.getFullYear() === now.getFullYear()) {
-    return date.toLocaleDateString(t.locale, { day: 'numeric', month: 'short' });
-  }
-  return date.toLocaleDateString(t.locale);
-}
-
-/** Поставить или снять звездочку. true - получилось. */
-export async function setStar(request: Request, accountId: number, folder: Folder, uidValidity: number, uid: number, value: boolean): Promise<boolean> {
-  try {
-    const response = await request(
-      `/accounts/${accountId}/messages/${uid}/star?folder=${folder}&v=${uidValidity}`,
-      value ? 'POST' : 'DELETE',
-    );
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
-
 export function StarButton({ starred, onClick, disabled }: { starred: boolean; onClick: () => void; disabled?: boolean }) {
   return (
     <button
@@ -215,7 +168,7 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
   const [uidValidity, setUidValidity] = useState<number | null>(null);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [openUid, setOpenUid] = useState<number | null>(null);
   const [pageLimited, setPageLimited] = useState(false);
@@ -229,72 +182,99 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
   const shown = useRef<MailItem[]>([]);
 
   // cursor - продолжение поиска. Пока найдено меньше страницы, поиск продолжается сам
-  const load = async (offset: number, cursor?: number) => {
-    const id = ++requestId.current;
-    setLoading(true);
-    setError(null);
+  const fetchPage = (offset: number, cursor: number | undefined, id: number): Promise<void> => {
     const params = new URLSearchParams({ folder, offset: String(offset), limit: String(limited ? FREE_PAGE_SIZE : PAGE_SIZE) });
     if (query) params.set('q', query);
     if (query && cursor) params.set('cursor', String(cursor));
     if (unreadOnly) params.set('unread', 'true');
     if (starredOnly) params.set('starred', 'true');
 
-    try {
-      const response = await request(`/accounts/${account.id}/messages?${params}`, 'GET', undefined, MAIL_TIMEOUT_MS);
-      if (id !== requestId.current) return;
-      if (!response.ok) {
-        setError(await readError(response, t.loadEmailsFailed));
-        return;
-      }
-      const page: MailPage = await response.json();
-      if (id !== requestId.current) return;
-      setUidValidity(page.uidValidity);
-      setHasMore(page.hasMore);
-      setPageLimited(page.limited === true);
-      setNextCursor(page.nextCursor ?? null);
-      setScan(query && page.folderSize ? { scanned: page.scanned ?? 0, size: page.folderSize } : null);
-      const current = offset === 0 && !cursor ? [] : shown.current;
-      const known = new Set(current.map((item) => item.uid));
-      const merged = [...current, ...page.items.filter((item) => !known.has(item.uid))];
-      // В поиске результаты двух способов перемешаны по датам: новые сверху
-      if (query) merged.sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
-      shown.current = merged;
-      setItems(merged);
-      if (query) {
-        // В поиске сервер не знает общее число: считаем найденное
-        setTotal(merged.length);
-        // Пока этот шаг ничего нового не нашел, а письма еще есть - ищем дальше сами.
-        // Что-то нашли - показываем и ждем «Искать дальше»: на медленной почте шаг идет ~20 секунд
-        if (page.nextCursor && (page.serverPhase || merged.length === current.length)) {
-          void load(offset, page.nextCursor);
+    return request(`/accounts/${account.id}/messages?${params}`, 'GET', undefined, MAIL_TIMEOUT_MS)
+      .then(async (response) => {
+        if (id !== requestId.current) return;
+        if (!response.ok) {
+          const message = await readError(response, t.loadEmailsFailed);
+          if (id === requestId.current) setError(message);
           return;
         }
-      } else {
-        setTotal(page.total);
-      }
-    } catch {
-      if (id === requestId.current) setError(t.mailServerTimeout);
-    } finally {
-      if (id === requestId.current) setLoading(false);
-    }
+        const page: MailPage = await response.json();
+        if (id !== requestId.current) return;
+        setUidValidity(page.uidValidity);
+        setHasMore(page.hasMore);
+        setPageLimited(page.limited === true);
+        setNextCursor(page.nextCursor ?? null);
+        setScan(query && page.folderSize ? { scanned: page.scanned ?? 0, size: page.folderSize } : null);
+        const current = offset === 0 && !cursor ? [] : shown.current;
+        const known = new Set(current.map((item) => item.uid));
+        const merged = [...current, ...page.items.filter((item) => !known.has(item.uid))];
+        if (query) merged.sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
+        shown.current = merged;
+        setItems(merged);
+        if (query) {
+          setTotal(merged.length);
+          if (page.nextCursor && (page.serverPhase || merged.length === current.length)) {
+            return fetchPage(offset, page.nextCursor, id);
+          }
+        } else {
+          setTotal(page.total);
+        }
+      })
+      .catch(() => {
+        if (id === requestId.current) setError(t.mailServerTimeout);
+      })
+      .finally(() => {
+        if (id === requestId.current) setLoading(false);
+      });
   };
 
-  // Новая папка, поиск или фильтр "непрочитанные" - загружаем заново с начала
-  useEffect(() => {
-    setItems([]);
+  const load = (offset: number, cursor?: number) => {
+    const id = ++requestId.current;
+    setLoading(true);
+    setError(null);
+    return fetchPage(offset, cursor, id);
+  };
+
+  const resetList = useCallback(() => {
+    // Сразу инвалидируем предыдущий запрос при смене параметров.
+    ++requestId.current;
     shown.current = [];
+    setItems([]);
+    setUidValidity(null);
+    setTotal(0);
+    setHasMore(false);
+    setPageLimited(false);
     setScan(null);
     setNextCursor(null);
     setOpenUid(null);
-    load(0);
+    setError(null);
+    setStarError(null);
+    setLoading(true);
+  }, []);
+
+  const changeFolder = (value: Folder) => {
+    if (value === folder) return;
+    resetList();
+    setFolder(value);
+  };
+
+  // Новая папка, поиск или фильтр - запрос с начала.
+  useEffect(() => {
+    const id = ++requestId.current;
+    void fetchPage(0, undefined, id);
+    return () => { requestId.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folder, query, unreadOnly, starredOnly]);
 
-  // Поиск запускается, когда пользователь перестал печатать
+  // Поиск запускается, когда пользователь перестал печатать.
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(queryInput.trim()), 600);
+    const next = queryInput.trim();
+    if (next === query) return;
+    const timer = setTimeout(() => {
+      resetList();
+      setQuery(next);
+    }, 600);
     return () => clearTimeout(timer);
-  }, [queryInput]);
+  }, [queryInput, query, resetList]);
 
   // Системная кнопка «Назад»: из письма - к списку, из списка - к ящикам
   useEffect(() => showBackButton(() => (openUid !== null ? setOpenUid(null) : onClose())), [openUid, onClose]);
@@ -317,10 +297,12 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
   // Звездочка из списка: сразу меняем на экране, при ошибке возвращаем
   const toggleStar = async (item: MailItem) => {
     if (uidValidity === null) return;
+    const id = requestId.current;
     const value = !item.starred;
     setStarError(null);
     updateLocally(item.uid, { starred: value });
     if (!(await setStar(request, account.id, folder, uidValidity, item.uid, value))) {
+      if (id !== requestId.current) return;
       updateLocally(item.uid, { starred: !value });
       setStarError(t.starFailed);
     }
@@ -351,8 +333,8 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
       </div>
 
       <div className="segmented" role="tablist">
-        <button type="button" role="tab" aria-selected={folder === 'inbox'} onClick={() => setFolder('inbox')}>{t.inbox}</button>
-        <button type="button" role="tab" aria-selected={folder === 'sent'} disabled={limited} onClick={() => setFolder('sent')}>
+        <button type="button" role="tab" aria-selected={folder === 'inbox'} onClick={() => changeFolder('inbox')}>{t.inbox}</button>
+        <button type="button" role="tab" aria-selected={folder === 'sent'} disabled={limited} onClick={() => changeFolder('sent')}>
           {t.sent}{limited && <span className="pro-badge">{t.proBadge}</span>}
         </button>
       </div>
@@ -367,10 +349,10 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
       />
 
       <div className="chips">
-        <button type="button" className="chip" aria-pressed={unreadOnly} disabled={limited} onClick={() => setUnreadOnly((value) => !value)}>
+        <button type="button" className="chip" aria-pressed={unreadOnly} disabled={limited} onClick={() => { resetList(); setUnreadOnly((value) => !value); }}>
           {t.unread}{limited && <span className="pro-badge">{t.proBadge}</span>}
         </button>
-        <button type="button" className="chip" aria-pressed={starredOnly} disabled={limited} onClick={() => setStarredOnly((value) => !value)}>
+        <button type="button" className="chip" aria-pressed={starredOnly} disabled={limited} onClick={() => { resetList(); setStarredOnly((value) => !value); }}>
           {t.starredChip}{limited && <span className="pro-badge">{t.proBadge}</span>}
         </button>
         <button type="button" className="chip" aria-pressed={withAttachments} onClick={() => setWithAttachments((value) => !value)}>

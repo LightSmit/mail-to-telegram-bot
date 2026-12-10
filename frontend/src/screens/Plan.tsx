@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { t } from '../i18n'
-import type { Offer, PlanId, PlanInfo } from '../PlanSection'
+import type { Offer, PlanId, PlanInfo } from '../plan'
 import type { ReferralInfo } from '../ReferralSection'
 import { openInvoice, openTelegramLink } from '../telegram'
 import type { Notify } from '../types'

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { t } from '../i18n'
-import { withDefaults, type MailFilters } from '../FiltersPanel'
+import { withDefaults, type MailFilters } from '../mailFilters'
 import type { Account } from '../types'
 import { Icon, ScreenHeader } from '../ui'
 
