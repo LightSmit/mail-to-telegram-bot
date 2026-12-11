@@ -483,13 +483,12 @@ fun main() = runBlocking {
     val mailOutboxWorker = MailNotificationOutboxWorker(
         repository = mailOutboxRepository,
         failureClassifier = TelegramDeliveryFailureClassifier(),
-        deliver = { item ->
-            forwardingService.deliverOutboxNotification(item).also {
-                // Первое письмо пришло в Telegram: шаг воронки «получил первое письмо»
-                if (item.operation == MailOutboxOperation.SEND_NOTIFICATION) {
-                    accountRegistry.findByKey(item.accountKey)?.let { account ->
-                        funnelService.record(account.ownerChatId, FunnelStep.FIRST_MAIL)
-                    }
+        deliver = forwardingService::deliverOutboxNotification,
+        onDelivered = { item ->
+            // Шаг воронки записываем только после фиксации успешной доставки.
+            if (item.operation == MailOutboxOperation.SEND_NOTIFICATION) {
+                accountRegistry.findByKey(item.accountKey)?.let { account ->
+                    funnelService.record(account.ownerChatId, FunnelStep.FIRST_MAIL)
                 }
             }
         },
@@ -576,6 +575,9 @@ fun main() = runBlocking {
             val telegramUpdateJob = launch {
                 telegramUpdatePoller.run()
             }
+
+            // Восстанавливаем незавершенные задачи один раз, до первого claim.
+            mailOutboxWorker.recoverInterrupted()
 
             // 5 параллельных воркеров доставки уведомлений
             val mailOutboxJobs = (1..5).map {

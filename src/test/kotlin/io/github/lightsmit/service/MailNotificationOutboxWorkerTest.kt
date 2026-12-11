@@ -6,7 +6,12 @@ import io.github.lightsmit.storage.MailOutboxEmailMetadata
 import io.github.lightsmit.storage.MailOutboxStatus
 import io.github.lightsmit.telegram.TelegramApiException
 import io.github.lightsmit.telegram.TelegramTransportException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.time.Instant
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
@@ -270,6 +275,76 @@ class MailNotificationOutboxWorkerTest {
                 ),
             )
         }
+
+    @Test
+    fun `starting a worker does not recover another workers active item`() = runBlocking {
+        val repository = createRepository()
+        val now = Instant.parse("2026-07-30T15:00:00Z")
+        enqueueTestItem(repository, now)
+        val active = assertNotNull(repository.claimNextDue(now))
+        repository.enqueue(
+            accountKey = ACCOUNT_KEY,
+            accountCode = ACCOUNT_CODE,
+            uidValidity = UID_VALIDITY,
+            uid = UID + 1,
+            emailMetadata = MailOutboxEmailMetadata("sender@example.com", "Second", null, null),
+            now = now,
+        )
+        val claimed = CompletableDeferred<Long>()
+        val worker = MailNotificationOutboxWorker(
+            repository = repository,
+            failureClassifier = TelegramDeliveryFailureClassifier(),
+            deliver = { item ->
+                claimed.complete(item.id)
+                awaitCancellation()
+            },
+            nowProvider = { now },
+        )
+        val job = launch { worker.run() }
+        try {
+            val secondId = withTimeout(10_000) { claimed.await() }
+            val second = assertNotNull(repository.find(ACCOUNT_KEY, UID_VALIDITY, UID + 1))
+            assertEquals(second.id, secondId)
+            assertEquals(MailOutboxStatus.PROCESSING, assertNotNull(findTestItem(repository)).status)
+            assertEquals(active.id, assertNotNull(findTestItem(repository)).id)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `callback failure does not retry confirmed delivery`() = runBlocking {
+        val repository = createRepository()
+        val now = Instant.parse("2026-07-30T15:00:00Z")
+        enqueueTestItem(repository, now)
+        var sendCount = 0
+        var callbackCount = 0
+        var callbackStatus: MailOutboxStatus? = null
+        val worker = MailNotificationOutboxWorker(
+            repository = repository,
+            failureClassifier = TelegramDeliveryFailureClassifier(),
+            deliver = {
+                sendCount++
+                12345L
+            },
+            nowProvider = { now },
+            onDelivered = {
+                callbackCount++
+                callbackStatus = repository.find(ACCOUNT_KEY, UID_VALIDITY, UID)?.status
+                error("Analytics unavailable")
+            },
+        )
+        assertTrue(worker.processNextDue())
+        assertEquals(1, sendCount)
+        assertEquals(1, callbackCount)
+        assertEquals(MailOutboxStatus.SENT, callbackStatus)
+        val item = assertNotNull(findTestItem(repository))
+        assertEquals(MailOutboxStatus.SENT, item.status)
+        assertEquals(12345L, item.telegramMessageId)
+        assertEquals(0, item.attempts)
+        assertEquals(0L, repository.countByStatus(MailOutboxStatus.RETRY))
+        assertEquals(0L, repository.countByStatus(MailOutboxStatus.PROCESSING))
+    }
 
     private suspend fun enqueueTestItem(
         repository: MailNotificationOutboxRepository,

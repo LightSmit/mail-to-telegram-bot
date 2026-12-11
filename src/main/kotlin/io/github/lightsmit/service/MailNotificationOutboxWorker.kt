@@ -4,6 +4,8 @@ import io.github.lightsmit.storage.MailNotificationOutboxRepository
 import io.github.lightsmit.storage.MailOutboxItem
 import io.github.lightsmit.storage.MailOutboxOperation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -17,6 +19,7 @@ class MailNotificationOutboxWorker(
     private val deliver: suspend (MailOutboxItem) -> Long,
     private val pollingInterval: Duration = Duration.ofSeconds(1),
     private val nowProvider: () -> Instant = Instant::now,
+    private val onDelivered: suspend (MailOutboxItem) -> Unit = {},
 ) {
 
     private val logger =
@@ -32,8 +35,7 @@ class MailNotificationOutboxWorker(
     }
 
     suspend fun run() {
-        recoverInterrupted()
-
+        // Восстановление выполняется один раз до запуска всех воркеров в Main.
         logger.info("Mail notification outbox worker started")
 
         while (currentCoroutineContext().isActive) {
@@ -90,37 +92,51 @@ class MailNotificationOutboxWorker(
 
         // Сообщение уже в Telegram: если запись в базу не удалась, повторяем только запись,
         // а не отправку (иначе пользователь получил бы дубль)
-        var completed = false
-        for (attempt in 1..COMPLETE_ATTEMPTS) {
-            try {
-                repository.completeDelivery(
-                    item = item,
-                    telegramMessageId = telegramMessageId,
-                    now = nowProvider(),
-                )
-                completed = true
-                break
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (exception: Exception) {
-                logger.warn(
-                    "Outbox item {} was sent, but saving it failed (attempt {}): {}",
-                    item.id,
-                    attempt,
-                    exception.javaClass.simpleName,
-                )
-                delay(COMPLETE_RETRY_DELAY_MILLIS * attempt)
+        // После подтверждения Telegram стараемся сохранить результат даже при штатной остановке.
+        // Сетевых вызовов здесь нет: только ограниченное число попыток записи в базу.
+        val completed = withContext(NonCancellable) {
+            var saved = false
+            for (attempt in 1..COMPLETE_ATTEMPTS) {
+                try {
+                    repository.completeDelivery(
+                        item = item,
+                        telegramMessageId = telegramMessageId,
+                        now = nowProvider(),
+                    )
+                    saved = true
+                    break
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    logger.warn(
+                        "Outbox item {} was sent, but saving it failed (attempt {}): {}",
+                        item.id,
+                        attempt,
+                        exception.javaClass.simpleName,
+                    )
+                    if (attempt < COMPLETE_ATTEMPTS) delay(COMPLETE_RETRY_DELAY_MILLIS * attempt)
+                }
             }
-        }
 
-        if (!completed) {
-            // Не отправляем повторно: закрываем задачу, сообщение у пользователя уже есть
-            runCatching {
-                repository.markDead(id = item.id, error = "Sent, but the result could not be saved", now = nowProvider())
-            }.onFailure { exception ->
-                logger.error("Outbox item {} could not be closed: {}", item.id, exception.javaClass.simpleName)
+            if (!saved) {
+                // Не отправляем повторно: закрываем задачу, сообщение у пользователя уже есть
+                runCatching {
+                    repository.markDead(id = item.id, error = "Sent, but the result could not be saved", now = nowProvider())
+                }.onFailure { exception ->
+                    logger.error("Outbox item {} could not be closed: {}", item.id, exception.javaClass.simpleName)
+                }
             }
-            return true
+            saved
+        }
+        if (!completed) return true
+
+        // Дополнительные действия не должны переводить доставленное письмо обратно в RETRY.
+        try {
+            onDelivered(item)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            logger.warn("Outbox item {} post-delivery callback failed: {}", item.id, exception.javaClass.simpleName)
         }
 
         logger.info(
