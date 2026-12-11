@@ -1,6 +1,7 @@
 package io.github.lightsmit.storage
 
 import kotlinx.coroutines.withContext
+import java.sql.Connection
 import java.time.Instant
 
 /**
@@ -35,10 +36,21 @@ class InboundMessageRepository {
      * (тот же Message-ID: почта иногда доставляет одно письмо дважды).
      */
     suspend fun insert(accountKey: String, messageKey: String, raw: ByteArray, now: Instant = Instant.now()): Long? =
-        withContext(DatabaseManager.dispatcher) {
-            DatabaseManager.dataSource.connection.use { connection ->
+        insertAtomically(accountKey, messageKey, raw, now) { _, _ -> }
+
+    /** The callback uses the same connection and must not suspend or open another connection. */
+    internal suspend fun insertAtomically(
+        accountKey: String,
+        messageKey: String,
+        raw: ByteArray,
+        now: Instant,
+        onInsert: (Connection, Long) -> Unit,
+    ): Long? = withContext(DatabaseManager.dispatcher) {
+        DatabaseManager.dataSource.connection.use { connection ->
+            connection.autoCommit = false
+            try {
                 val inserted = connection.prepareStatement(
-                    "INSERT OR IGNORE INTO inbound_messages (account_key, message_key, raw, received_at) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO inbound_messages (account_key, message_key, raw, received_at) VALUES (?, ?, ?, ?) ON CONFLICT(account_key, message_key) DO NOTHING",
                 ).use { statement ->
                     statement.setString(1, accountKey)
                     statement.setString(2, messageKey)
@@ -46,17 +58,33 @@ class InboundMessageRepository {
                     statement.setLong(4, now.toEpochMilli())
                     statement.executeUpdate() == 1
                 }
-                if (!inserted) return@use null
-
-                connection.prepareStatement(
+                if (!inserted) {
+                    connection.rollback()
+                    return@use null
+                }
+                val uid = connection.prepareStatement(
                     "SELECT id FROM inbound_messages WHERE account_key = ? AND message_key = ?",
                 ).use { statement ->
                     statement.setString(1, accountKey)
                     statement.setString(2, messageKey)
-                    statement.executeQuery().use { result -> if (result.next()) result.getLong(1) else null }
+                    statement.executeQuery().use { result ->
+                        check(result.next()) { "Inserted inbound message is missing" }
+                        result.getLong(1)
+                    }
                 }
+                onInsert(connection, uid)
+                connection.commit()
+                uid
+            } catch (exception: Throwable) {
+                try {
+                    connection.rollback()
+                } catch (rollback: Throwable) {
+                    exception.addSuppressed(rollback)
+                }
+                throw exception
             }
         }
+    }
 
     suspend fun find(accountKey: String, uid: Long): ByteArray? = withContext(DatabaseManager.dispatcher) {
         DatabaseManager.dataSource.connection.use { connection ->

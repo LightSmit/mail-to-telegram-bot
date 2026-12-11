@@ -1,6 +1,7 @@
 package io.github.lightsmit.storage
 
 import kotlinx.coroutines.withContext
+import java.sql.Connection
 
 data class MailAccountState(
     val uidValidity: Long,
@@ -54,6 +55,12 @@ class MailStateRepository {
         uidValidity: Long,
         lastUid: Long,
     ) = withContext(DatabaseManager.dispatcher) {
+        DatabaseManager.dataSource.connection.use { connection ->
+            save(connection, accountKey, uidValidity, lastUid)
+        }
+    }
+
+    internal fun save(connection: Connection, accountKey: String, uidValidity: Long, lastUid: Long): Int {
         val sql = """
             INSERT INTO mail_account_state (
                 account_key,
@@ -68,13 +75,11 @@ class MailStateRepository {
                 updated_at = CURRENT_TIMESTAMP
         """.trimIndent()
 
-        DatabaseManager.dataSource.connection.use { connection ->
-            connection.prepareStatement(sql).use { statement ->
-                statement.setString(1, accountKey)
-                statement.setLong(2, uidValidity)
-                statement.setLong(3, lastUid)
-                statement.executeUpdate()
-            }
+        return connection.prepareStatement(sql).use { statement ->
+            statement.setString(1, accountKey)
+            statement.setLong(2, uidValidity)
+            statement.setLong(3, lastUid)
+            statement.executeUpdate()
         }
     }
 

@@ -112,6 +112,23 @@ class MailNotificationOutboxRepository {
         // Когда отправить: сразу или позже (режим сводки)
         deliverAt: Instant = now,
     ): Boolean = withContext(DatabaseManager.dispatcher) {
+        DatabaseManager.dataSource.connection.use { connection ->
+            enqueue(connection, accountKey, accountCode, uidValidity, uid, emailMetadata, operation, now, deliverAt)
+        }
+    }
+
+    internal fun enqueue(
+        connection: Connection,
+        accountKey: String,
+        accountCode: String,
+        uidValidity: Long,
+        uid: Long,
+        emailMetadata: MailOutboxEmailMetadata,
+        operation: MailOutboxOperation = MailOutboxOperation.SEND_NOTIFICATION,
+        now: Instant = Instant.now(),
+        // Когда отправить: сразу или позже (режим сводки)
+        deliverAt: Instant = now,
+    ): Boolean {
         require(accountKey.isNotBlank()) { "Outbox account key must not be blank" }
         require(accountCode.isNotBlank()) { "Outbox account code must not be blank" }
         require(uidValidity > 0) { "UIDVALIDITY must be greater than zero" }
@@ -128,25 +145,23 @@ class MailNotificationOutboxRepository {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, ?, NULL, ?, ?)
         """.trimIndent()
 
-        DatabaseManager.dataSource.connection.use { connection ->
-            connection.prepareStatement(sql).use { statement ->
-                statement.setString(1, accountKey)
-                statement.setString(2, accountCode)
-                statement.setLong(3, uidValidity)
-                statement.setLong(4, uid)
-                statement.setString(5, emailMetadata.from)
-                statement.setString(6, emailMetadata.subject)
-                statement.setNullableInstant(7, emailMetadata.sentAt)
-                statement.setNullableInstant(8, emailMetadata.receivedAt)
-                statement.setString(9, operation.name)
-                statement.setString(10, MailOutboxStatus.PENDING.name)
-                statement.setLong(11, maxOf(deliverAt.toEpochMilli(), timestamp))
-                statement.setInt(12, if (operation == MailOutboxOperation.SEND_NOTIFICATION) 1 else 0)
-                statement.setLong(13, timestamp)
-                statement.setLong(14, timestamp)
+        return connection.prepareStatement(sql).use { statement ->
+            statement.setString(1, accountKey)
+            statement.setString(2, accountCode)
+            statement.setLong(3, uidValidity)
+            statement.setLong(4, uid)
+            statement.setString(5, emailMetadata.from)
+            statement.setString(6, emailMetadata.subject)
+            statement.setNullableInstant(7, emailMetadata.sentAt)
+            statement.setNullableInstant(8, emailMetadata.receivedAt)
+            statement.setString(9, operation.name)
+            statement.setString(10, MailOutboxStatus.PENDING.name)
+            statement.setLong(11, maxOf(deliverAt.toEpochMilli(), timestamp))
+            statement.setInt(12, if (operation == MailOutboxOperation.SEND_NOTIFICATION) 1 else 0)
+            statement.setLong(13, timestamp)
+            statement.setLong(14, timestamp)
 
-                statement.executeUpdate() == 1
-            }
+            statement.executeUpdate() == 1
         }
     }
 

@@ -336,7 +336,9 @@ fun main() = runBlocking {
             findAccount = accountRegistry::findByForwardToken,
             store = inboundRepository,
             parse = { raw, uid -> imapClient.parseRaw(raw, uid, full = false) },
-            deliver = forwardingService::receiveForwarded,
+            deliver = { account, messageKey, raw, summary, receivedAt ->
+                forwardingService.receiveForwarded(account, messageKey, raw, summary, receivedAt, inboundRepository)
+            },
         )
     } else {
         null

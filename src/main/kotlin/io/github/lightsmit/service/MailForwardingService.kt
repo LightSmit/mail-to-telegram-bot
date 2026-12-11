@@ -8,6 +8,7 @@ import io.github.lightsmit.config.MailAccountKeys
 import io.github.lightsmit.mail.EmailSummary
 import io.github.lightsmit.mail.ImapMailClient
 import io.github.lightsmit.mail.OtpExtractor
+import io.github.lightsmit.storage.InboundMessageRepository
 import io.github.lightsmit.storage.MailNotificationOutboxRepository
 import io.github.lightsmit.storage.MailOutboxEmailMetadata
 import io.github.lightsmit.storage.MailOutboxItem
@@ -386,20 +387,21 @@ class MailForwardingService(
         }
     }
 
-    /**
-     * Письмо, пришедшее пересылкой на адрес бота (ящик без пароля). Письмо уже сохранено,
-     * uid - его номер в базе. Те же фильтры, лимит и расписание, что и у обычного ящика.
-     * true - карточка поставлена в очередь, false - письмо отфильтровано.
-     */
+    /** Сохранение MIME, состояния ящика и задачи доставки в одной транзакции. */
     suspend fun receiveForwarded(
         account: MailAccountConfig,
-        uid: Long,
+        messageKey: String,
+        raw: ByteArray,
         message: EmailSummary,
-    ): Boolean = withAccountProcessingLock(account) {
+        receivedAt: Instant,
+        store: InboundMessageRepository,
+    ): InboundResult = withAccountProcessingLock(account) {
         val accountKey = buildAccountKey(account)
-        // Отметка «пересылка работает»: по ней приложение показывает статус ящика
-        stateRepository.save(accountKey = accountKey, uidValidity = FORWARD_UID_VALIDITY, lastUid = uid)
-        val currentAccount = registry.findByKey(accountKey) ?: account
+        val currentAccount = registry.findByKey(accountKey)
+            ?: return@withAccountProcessingLock InboundResult.UNKNOWN_ADDRESS
+        if (!currentAccount.isForward || currentAccount.id != account.id || currentAccount.password != account.password) {
+            return@withAccountProcessingLock InboundResult.UNKNOWN_ADDRESS
+        }
         val ownerPlan = runCatching { plan(account.ownerChatId) }.getOrDefault(Plan.BUSINESS)
         val filters = if (ownerPlan.hasProFeatures) {
             currentAccount.filters
@@ -423,13 +425,9 @@ class MailForwardingService(
                 isBulk = message.isBulk,
             )
         }
-        if (skipReason != null) {
-            logger.info("Skipped forwarded email {} for mailbox {}: filter {}", uid, account.username, skipReason)
-            return@withAccountProcessingLock false
-        }
 
         // Важный отправитель - сразу, без ожидания сводки
-        val deliverAt = if (MailFilterEngine.isVip(filters, message.senderAddress)) {
+        val deliverAt = if (skipReason != null || MailFilterEngine.isVip(filters, message.senderAddress)) {
             null
         } else {
             runCatching { notificationSettings(account.ownerChatId) }
@@ -437,22 +435,34 @@ class MailForwardingService(
                 ?.let { settings -> NotificationSchedule.nextDigestAt(settings, clock()) }
         }
 
-        outboxRepository.enqueue(
-            deliverAt = deliverAt ?: clock(),
-            accountKey = accountKey,
-            accountCode = MailViewCallbackCodec.accountCode(account),
-            uidValidity = FORWARD_UID_VALIDITY,
-            uid = uid,
-            emailMetadata = MailOutboxEmailMetadata(
-                from = message.from,
-                subject = message.subject,
-                sentAt = message.sentAt,
-                receivedAt = message.receivedAt,
-            ),
-        )
-        contentLoader.prefetch(account = account, uidValidity = FORWARD_UID_VALIDITY, uid = uid)
+        val uid = store.insertAtomically(accountKey, messageKey, raw, receivedAt) { connection, uid ->
+            stateRepository.save(connection, accountKey, FORWARD_UID_VALIDITY, uid)
+            if (skipReason == null) {
+                check(outboxRepository.enqueue(
+                    connection = connection,
+                    deliverAt = deliverAt ?: receivedAt,
+                    accountKey = accountKey,
+                    accountCode = MailViewCallbackCodec.accountCode(currentAccount),
+                    uidValidity = FORWARD_UID_VALIDITY,
+                    uid = uid,
+                    emailMetadata = MailOutboxEmailMetadata(
+                        from = message.from,
+                        subject = message.subject,
+                        sentAt = message.sentAt,
+                        receivedAt = message.receivedAt,
+                    ),
+                    now = receivedAt,
+                )) { "Notification already exists for a new forwarded email" }
+            }
+        } ?: return@withAccountProcessingLock InboundResult.DUPLICATE
+
+        if (skipReason != null) {
+            logger.info("Skipped forwarded email {} for mailbox {}: filter {}", uid, account.username, skipReason)
+            return@withAccountProcessingLock InboundResult.FILTERED
+        }
+        contentLoader.prefetch(account = currentAccount, uidValidity = FORWARD_UID_VALIDITY, uid = uid)
         logger.info("Enqueued notification for forwarded email {} for mailbox {}", uid, account.username)
-        true
+        InboundResult.ACCEPTED
     }
 
     suspend fun processIdleAccount(

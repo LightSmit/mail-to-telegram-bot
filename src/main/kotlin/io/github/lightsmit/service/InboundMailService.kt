@@ -25,7 +25,7 @@ class InboundMailService(
     private val findAccount: (token: String) -> MailAccountConfig?,
     private val store: InboundMessageRepository,
     private val parse: (raw: ByteArray, uid: Long) -> EmailSummary,
-    private val deliver: suspend (MailAccountConfig, Long, EmailSummary) -> Boolean,
+    private val deliver: suspend (MailAccountConfig, String, ByteArray, EmailSummary, Instant) -> InboundResult,
     private val clock: () -> Instant = Instant::now,
 ) {
     private val logger = LoggerFactory.getLogger(InboundMailService::class.java)
@@ -49,7 +49,7 @@ class InboundMailService(
         val account = accountFor(recipient) ?: return InboundResult.UNKNOWN_ADDRESS
 
         // Сначала проверяем, что письмо читается: битое не сохраняем
-        try {
+        val summary = try {
             parse(raw, 0)
         } catch (exception: CancellationException) {
             throw exception
@@ -58,15 +58,7 @@ class InboundMailService(
             return InboundResult.BAD_MESSAGE
         }
 
-        val accountKey = MailAccountKeys.accountKey(account)
-        val uid = store.insert(accountKey, messageKey(raw), raw, clock())
-        if (uid == null) {
-            logger.info("Forwarded email for mailbox {} already received", account.username)
-            return InboundResult.DUPLICATE
-        }
-
-        val summary = parse(raw, uid)
-        return if (deliver(account, uid, summary)) InboundResult.ACCEPTED else InboundResult.FILTERED
+        return deliver(account, messageKey(raw), raw, summary, clock())
     }
 
     suspend fun forget(account: MailAccountConfig) {
