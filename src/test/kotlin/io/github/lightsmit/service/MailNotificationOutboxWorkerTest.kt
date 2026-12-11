@@ -17,6 +17,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import io.github.lightsmit.storage.MailOutboxOperation
@@ -344,6 +345,119 @@ class MailNotificationOutboxWorkerTest {
         assertEquals(0, item.attempts)
         assertEquals(0L, repository.countByStatus(MailOutboxStatus.RETRY))
         assertEquals(0L, repository.countByStatus(MailOutboxStatus.PROCESSING))
+    }
+
+    @Test
+    fun `confirmed delivery can be committed again without another enrichment`() = runBlocking {
+        val repository = createRepository()
+        val now = Instant.parse("2026-07-30T15:00:00Z")
+        enqueueTestItem(repository, now)
+        val claimed = assertNotNull(repository.claimNextDue(now))
+        repository.completeDelivery(claimed, 12345L, now)
+        val enrichment = assertNotNull(repository.find(ACCOUNT_KEY, UID_VALIDITY, UID, MailOutboxOperation.ENRICH_NOTIFICATION))
+        repository.completeDelivery(claimed, 12345L, now.plusSeconds(1))
+        val sent = assertNotNull(findTestItem(repository))
+        assertEquals(MailOutboxStatus.SENT, sent.status)
+        assertEquals(12345L, sent.telegramMessageId)
+        assertEquals(now, sent.updatedAt)
+        assertEquals(enrichment.id, assertNotNull(repository.find(ACCOUNT_KEY, UID_VALIDITY, UID, MailOutboxOperation.ENRICH_NOTIFICATION)).id)
+        assertEquals(1L, repository.countByStatus(MailOutboxStatus.PENDING))
+    }
+
+    @Test
+    fun `unconfirmed delivery records DEAD and pending notice together`() = runBlocking {
+        val repository = createRepository()
+        val now = Instant.parse("2026-07-30T15:00:00Z")
+        enqueueTestItem(repository, now)
+        val worker = MailNotificationOutboxWorker(
+            repository = repository,
+            failureClassifier = TelegramDeliveryFailureClassifier(),
+            deliver = { throw TelegramTransportException("sendMessage", "SocketTimeoutException", maybeDelivered = true) },
+            nowProvider = { now },
+        )
+        assertTrue(worker.processNextDue())
+        val item = assertNotNull(findTestItem(repository))
+        assertEquals(MailOutboxStatus.DEAD, item.status)
+        assertEquals(1, item.attempts)
+        assertEquals(listOf(item.id), repository.pendingNotices().map { it.id })
+        assertEquals(0L, repository.countByStatus(MailOutboxStatus.RETRY))
+    }
+
+    @Test
+    fun `failure writing notice rolls back terminal state`() = runBlocking {
+        val repository = createRepository()
+        val now = Instant.parse("2026-07-30T15:00:00Z")
+        enqueueTestItem(repository, now)
+        val item = assertNotNull(repository.claimNextDue(now))
+        DatabaseManager.dataSource.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeUpdate("""
+                    CREATE TRIGGER test_fail_notice BEFORE UPDATE OF notice_pending ON mail_notification_outbox
+                    WHEN NEW.notice_pending = 1 BEGIN SELECT RAISE(ABORT, 'test notice failure'); END
+                """.trimIndent())
+            }
+        }
+        try {
+            assertFailsWith<java.sql.SQLException> {
+                repository.markDead(item.id, "Unknown delivery", now, noticePending = true)
+            }
+            assertEquals(MailOutboxStatus.PROCESSING, assertNotNull(findTestItem(repository)).status)
+            assertTrue(repository.pendingNotices().isEmpty())
+        } finally {
+            DatabaseManager.dataSource.connection.use { connection ->
+                connection.createStatement().use { it.executeUpdate("DROP TRIGGER test_fail_notice") }
+            }
+        }
+        repository.markDead(item.id, "Unknown delivery", now, noticePending = true)
+        assertEquals(MailOutboxStatus.DEAD, assertNotNull(findTestItem(repository)).status)
+        assertEquals(listOf(item.id), repository.pendingNotices().map { it.id })
+    }
+
+    @Test
+    fun `confirmed delivery survives initial persistence retries without resending`() = runBlocking {
+        val repository = createRepository()
+        val now = Instant.parse("2026-07-30T15:00:00Z")
+        enqueueTestItem(repository, now)
+        DatabaseManager.dataSource.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeUpdate("""
+                    CREATE TRIGGER test_fail_sent BEFORE UPDATE OF status ON mail_notification_outbox
+                    WHEN NEW.status = 'SENT' BEGIN SELECT RAISE(ABORT, 'test completion failure'); END
+                """.trimIndent())
+            }
+        }
+        val laterAttempt = CompletableDeferred<Unit>()
+        var clockCalls = 0
+        var sendCount = 0
+        val worker = MailNotificationOutboxWorker(
+            repository = repository,
+            failureClassifier = TelegramDeliveryFailureClassifier(),
+            deliver = { sendCount++; 12345L },
+            nowProvider = {
+                // Один вызов для claim, пять первых попыток записи, затем повтор после паузы.
+                if (++clockCalls >= 7) laterAttempt.complete(Unit)
+                now
+            },
+        )
+        val job = launch { assertTrue(worker.processNextDue()) }
+        try {
+            withTimeout(30_000) { laterAttempt.await() }
+            assertEquals(MailOutboxStatus.PROCESSING, assertNotNull(findTestItem(repository)).status)
+            DatabaseManager.dataSource.connection.use { connection ->
+                connection.createStatement().use { it.executeUpdate("DROP TRIGGER IF EXISTS test_fail_sent") }
+            }
+            withTimeout(20_000) { job.join() }
+            assertEquals(1, sendCount)
+            val sent = assertNotNull(findTestItem(repository))
+            assertEquals(MailOutboxStatus.SENT, sent.status)
+            assertEquals(12345L, sent.telegramMessageId)
+            assertEquals(0L, repository.countByStatus(MailOutboxStatus.DEAD))
+        } finally {
+            job.cancelAndJoin()
+            DatabaseManager.dataSource.connection.use { connection ->
+                connection.createStatement().use { it.executeUpdate("DROP TRIGGER IF EXISTS test_fail_sent") }
+            }
+        }
     }
 
     private suspend fun enqueueTestItem(

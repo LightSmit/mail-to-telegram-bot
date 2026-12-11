@@ -3,6 +3,7 @@ package io.github.lightsmit.service
 import io.github.lightsmit.storage.MailNotificationOutboxRepository
 import io.github.lightsmit.storage.MailOutboxItem
 import io.github.lightsmit.storage.MailOutboxOperation
+import io.github.lightsmit.storage.OutboxCompletionConflictException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -90,45 +91,23 @@ class MailNotificationOutboxWorker(
             return true
         }
 
-        // Сообщение уже в Telegram: если запись в базу не удалась, повторяем только запись,
-        // а не отправку (иначе пользователь получил бы дубль)
-        // После подтверждения Telegram стараемся сохранить результат даже при штатной остановке.
-        // Сетевых вызовов здесь нет: только ограниченное число попыток записи в базу.
-        val completed = withContext(NonCancellable) {
-            var saved = false
+        // Telegram подтвердил отправку. Повторяем только запись результата, никогда не сетевую отправку.
+        // Первые попытки защищены от штатной отмены, дальнейшие - отменяемые, чтобы не зависнуть при остановке.
+        var completed = withContext(NonCancellable) {
             for (attempt in 1..COMPLETE_ATTEMPTS) {
-                try {
-                    repository.completeDelivery(
-                        item = item,
-                        telegramMessageId = telegramMessageId,
-                        now = nowProvider(),
-                    )
-                    saved = true
-                    break
-                } catch (exception: CancellationException) {
-                    throw exception
-                } catch (exception: Exception) {
-                    logger.warn(
-                        "Outbox item {} was sent, but saving it failed (attempt {}): {}",
-                        item.id,
-                        attempt,
-                        exception.javaClass.simpleName,
-                    )
-                    if (attempt < COMPLETE_ATTEMPTS) delay(COMPLETE_RETRY_DELAY_MILLIS * attempt)
-                }
+                val result = saveConfirmedDelivery(item, telegramMessageId)
+                if (result != null) return@withContext result
+                if (attempt < COMPLETE_ATTEMPTS) delay(COMPLETE_RETRY_DELAY_MILLIS * attempt)
             }
-
-            if (!saved) {
-                // Не отправляем повторно: закрываем задачу, сообщение у пользователя уже есть
-                runCatching {
-                    repository.markDead(id = item.id, error = "Sent, but the result could not be saved", now = nowProvider())
-                }.onFailure { exception ->
-                    logger.error("Outbox item {} could not be closed: {}", item.id, exception.javaClass.simpleName)
-                }
-            }
-            saved
+            null
         }
-        if (!completed) return true
+        // При временной недоступности БД сохраняем подтвержденный ID в текущем воркере.
+        // Не переводим уже отправленную карточку в DEAD и не возвращаем ее в очередь.
+        while (completed == null) {
+            delay(COMPLETE_LIVE_RETRY_DELAY_MILLIS)
+            completed = saveConfirmedDelivery(item, telegramMessageId)
+        }
+        if (completed != true) return true
 
         // Дополнительные действия не должны переводить доставленное письмо обратно в RETRY.
         try {
@@ -148,6 +127,22 @@ class MailNotificationOutboxWorker(
         )
 
         return true
+    }
+
+    // true - результат сохранен, false - задача уже удалена/изменилась, null - повторить запись.
+    private suspend fun saveConfirmedDelivery(item: MailOutboxItem, telegramMessageId: Long): Boolean? {
+        return try {
+            repository.completeDelivery(item = item, telegramMessageId = telegramMessageId, now = nowProvider())
+            true
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: OutboxCompletionConflictException) {
+            logger.warn("Outbox item {} could not be completed because its state changed", item.id)
+            false
+        } catch (exception: Exception) {
+            logger.warn("Outbox item {} was sent, but saving it failed: {}", item.id, exception.javaClass.simpleName)
+            null
+        }
     }
 
     private suspend fun handleDeliveryFailure(
@@ -187,11 +182,10 @@ class MailNotificationOutboxWorker(
                     id = item.id,
                     error = decision.reason,
                     now = nowProvider(),
+                    // DEAD и необходимость сводки фиксируются одной SQL-командой.
+                    noticePending = item.operation == MailOutboxOperation.SEND_NOTIFICATION &&
+                        failureClassifier.isUnconfirmed(exception),
                 )
-                // Карточка могла не дойти: владелец получит сводку, когда связь вернется
-                if (item.operation == MailOutboxOperation.SEND_NOTIFICATION && failureClassifier.isUnconfirmed(exception)) {
-                    runCatching { repository.markNoticePending(item.id) }
-                }
 
                 logger.error(
                     "Outbox item {} for email UID {} became DEAD after attempt {}: {}",
@@ -207,5 +201,6 @@ class MailNotificationOutboxWorker(
     private companion object {
         const val COMPLETE_ATTEMPTS = 5
         const val COMPLETE_RETRY_DELAY_MILLIS = 500L
+        const val COMPLETE_LIVE_RETRY_DELAY_MILLIS = 5_000L
     }
 }

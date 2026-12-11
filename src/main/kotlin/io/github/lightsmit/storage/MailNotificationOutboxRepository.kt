@@ -44,6 +44,8 @@ data class MailOutboxItem(
     val updatedAt: Instant,
 )
 
+internal class OutboxCompletionConflictException(message: String) : IllegalStateException(message)
+
 class MailNotificationOutboxRepository {
 
     init {
@@ -251,8 +253,8 @@ class MailNotificationOutboxRepository {
         DatabaseManager.dataSource.connection.use { connection ->
             connection.autoCommit = false
             try {
-                markDeliverySent(connection, item.id, telegramMessageId, now)
-                if (item.operation == MailOutboxOperation.SEND_NOTIFICATION && item.emailMetadata != null) {
+                val newlySent = markDeliverySent(connection, item.id, telegramMessageId, now)
+                if (newlySent && item.operation == MailOutboxOperation.SEND_NOTIFICATION && item.emailMetadata != null) {
                     enqueueEnrichment(connection, item, now)
                 }
                 connection.commit()
@@ -354,6 +356,7 @@ class MailNotificationOutboxRepository {
         id: Long,
         error: String,
         now: Instant = Instant.now(),
+        noticePending: Boolean = false,
     ) {
         require(id > 0) { "Outbox ID must be greater than zero" }
         updateTerminalState(
@@ -363,6 +366,7 @@ class MailNotificationOutboxRepository {
             lastError = sanitizeError(error),
             incrementAttempts = true,
             now = now,
+            noticePending = noticePending,
         )
     }
 
@@ -501,7 +505,7 @@ class MailNotificationOutboxRepository {
         }
     }
 
-    private fun markDeliverySent(connection: Connection, id: Long, telegramMessageId: Long, now: Instant) {
+    private fun markDeliverySent(connection: Connection, id: Long, telegramMessageId: Long, now: Instant): Boolean {
         val sql = """
         UPDATE mail_notification_outbox
         SET status = ?, locked_at = NULL, telegram_message_id = ?, last_error = NULL, updated_at = ?
@@ -514,8 +518,22 @@ class MailNotificationOutboxRepository {
             statement.setLong(3, now.toEpochMilli())
             statement.setLong(4, id)
             statement.setString(5, MailOutboxStatus.PROCESSING.name)
-            check(statement.executeUpdate() == 1) { "Outbox item $id is not in PROCESSING state" }
+            if (statement.executeUpdate() == 1) return true
         }
+
+        // Повтор записи после уже выполненного COMMIT не меняет состояние и не создает новые задачи.
+        connection.prepareStatement(
+            "SELECT status, telegram_message_id FROM mail_notification_outbox WHERE id = ?",
+        ).use { statement ->
+            statement.setLong(1, id)
+            statement.executeQuery().use { result ->
+                if (result.next() && result.getString("status") == MailOutboxStatus.SENT.name &&
+                    result.getLong("telegram_message_id") == telegramMessageId
+                ) return false
+            }
+        }
+        // Например, пользователь удалил данные во время отправки. Не восстанавливаем удаленную задачу.
+        throw OutboxCompletionConflictException("Outbox item $id is not in PROCESSING state and has no matching SENT result")
     }
 
     private fun enqueueEnrichment(connection: Connection, item: MailOutboxItem, now: Instant) {
@@ -554,12 +572,14 @@ class MailNotificationOutboxRepository {
         lastError: String?,
         incrementAttempts: Boolean,
         now: Instant,
+        noticePending: Boolean = false,
     ) = withContext(DatabaseManager.dispatcher) {
         require(status == MailOutboxStatus.SENT || status == MailOutboxStatus.DEAD)
         val attemptUpdate = if (incrementAttempts) "attempts = attempts + 1," else ""
         val sql = """
             UPDATE mail_notification_outbox
-            SET status = ?, $attemptUpdate locked_at = NULL, telegram_message_id = ?, last_error = ?, updated_at = ?
+            SET status = ?, $attemptUpdate locked_at = NULL, telegram_message_id = ?, last_error = ?, updated_at = ?,
+                notice_pending = CASE WHEN ? = 1 THEN 1 ELSE notice_pending END
             WHERE id = ? AND status = ?
         """.trimIndent()
 
@@ -569,8 +589,9 @@ class MailNotificationOutboxRepository {
                 if (telegramMessageId == null) statement.setNull(2, java.sql.Types.BIGINT) else statement.setLong(2, telegramMessageId)
                 statement.setString(3, lastError)
                 statement.setLong(4, now.toEpochMilli())
-                statement.setLong(5, id)
-                statement.setString(6, MailOutboxStatus.PROCESSING.name)
+                statement.setInt(5, if (noticePending) 1 else 0)
+                statement.setLong(6, id)
+                statement.setString(7, MailOutboxStatus.PROCESSING.name)
                 check(statement.executeUpdate() == 1) { "Outbox item $id is not in PROCESSING state" }
             }
         }
