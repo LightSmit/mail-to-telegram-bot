@@ -1,6 +1,36 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
-import { openLink } from './telegram'
+import { linkifyMail, mailParts, openMailLink } from './mailLinks'
+
+export function MailText({ text }: { text: string }) {
+  return (
+    <div className="message-body">
+      {mailParts(text).map(({ text: label, href }, i) => href ? (
+        <a
+          key={i}
+          href={href}
+          style={{ color: 'var(--link)' }}
+          rel="noopener noreferrer"
+          target="_blank"
+          onClick={event => {
+            event.preventDefault();
+            openMailLink(href);
+          }}
+        >{label}</a>
+      ) : label)}
+    </div>
+  );
+}
+
+function followLink(event: MouseEvent) {
+  // У элементов iframe свой конструктор Element.
+  const target = event.target as Node | null;
+  const element = target?.nodeType === 1 ? target as Element : target?.parentElement;
+  const link = element?.closest('a[href]');
+  if (!link) return;
+  event.preventDefault();
+  openMailLink(link.getAttribute('href') ?? '');
+}
 
 // Есть ли в письме внешние картинки (ими рассылки отслеживают открытие)
 const REMOTE_IMAGES = /(<img[^>]+src\s*=\s*["']?https?:|url\(\s*["']?https?:|background\s*=\s*["']?https?:)/i;
@@ -26,11 +56,14 @@ html,body{margin:0;padding:0;background:#fff;color:#1b1f24;}
 body{padding:12px;font:15px/1.45 -apple-system,Roboto,'Segoe UI',sans-serif;overflow-wrap:anywhere;}
 img{max-width:100%;height:auto;}
 a{color:#1a73e8;}
+a[href]{cursor:pointer;}
 </style></head><body>${html}</body></html>`;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = frame.current;
     if (!element) return;
+    let current: Document | undefined;
+    let linked = false;
     let observer: ResizeObserver | undefined;
 
     const fit = () => {
@@ -45,29 +78,43 @@ a{color:#1a73e8;}
       setHeight(Math.ceil(document.documentElement.getBoundingClientRect().height) + 2);
     };
 
-    const onLoad = () => {
-      const document = element.contentDocument;
-      if (!document) return;
-      document.addEventListener('click', (event) => {
-        const link = (event.target as Element | null)?.closest?.('a[href]');
-        if (!link) return;
-        event.preventDefault();
-        const href = link.getAttribute('href') ?? '';
-        if (/^(https?:|mailto:|tel:)/i.test(href)) openLink(href);
-      });
-      fit();
-      observer = new ResizeObserver(fit);
-      observer.observe(document.body);
-      // Картинки догружаются после load
-      document.querySelectorAll('img').forEach((image) => image.addEventListener('load', fit));
+    const detach = () => {
+      current?.removeEventListener('click', followLink, { capture: true });
+      current?.removeEventListener('load', fit, { capture: true });
+      observer?.disconnect();
+      current = undefined;
     };
 
-    element.addEventListener('load', onLoad);
+    const attach = () => {
+      const next = element.contentDocument;
+      if (!next?.body) return;
+      if (next !== current) {
+        detach();
+        current = next;
+        linked = false;
+        next.addEventListener('click', followLink, { capture: true });
+        next.addEventListener('load', fit, { capture: true });
+        if (typeof ResizeObserver !== 'undefined') {
+          observer = new ResizeObserver(fit);
+          observer.observe(next.body);
+        }
+      }
+      if (!linked && next.readyState !== 'loading') {
+        linkifyMail(next);
+        linked = true;
+      }
+      fit();
+    };
+
+    // srcDoc может загрузиться до эффекта. При показе картинок документ меняется.
+    element.addEventListener('load', attach);
+    const initial = window.requestAnimationFrame(attach);
     window.addEventListener('resize', fit);
     return () => {
-      element.removeEventListener('load', onLoad);
+      window.cancelAnimationFrame(initial);
+      element.removeEventListener('load', attach);
       window.removeEventListener('resize', fit);
-      observer?.disconnect();
+      detach();
     };
   }, [doc]);
 

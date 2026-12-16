@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatListDate, MAIL_TIMEOUT_MS, readError, setStar, type Folder } from './mailUtils'
 import { absoluteServerUrl, type Request } from './api'
 import { t } from './i18n'
-import { MailHtml } from './MailHtml'
+import { MailHtml, MailText } from './MailHtml'
 import { downloadFile, pdfPreviewSupported, shareMessage, showBackButton } from './telegram'
 import { Icon } from './ui'
 
@@ -730,7 +730,7 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
           )}
           {message.html && !plain
             ? <MailHtml html={message.html} />
-            : <div className="message-body">{message.body ?? t.noText}</div>}
+            : <MailText text={message.body ?? t.noText} />}
         </article>
       )}
     </div>
