@@ -399,6 +399,7 @@ fun main() = runBlocking {
         dailyHour = backupHour,
         keepCopies = backupKeep,
         sendToAdmins = backupSendToAdmins,
+        backupKey = Environment.get("BACKUP_ENCRYPTION_KEY"),
     )
 
     val adminService = AdminService(

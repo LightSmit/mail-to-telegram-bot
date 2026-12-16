@@ -452,7 +452,8 @@ class AdminService(
 
     suspend fun backupText(): String {
         val result = backupService.backupNow(notifyAdmins = true)
-        return "Бэкап готов: ${result.file.fileName}, ${result.sizeBytes / 1024} КБ. Файл отправлен администраторам."
+        return "Зашифрованный бэкап готов: ${result.file.fileName}, ${result.sizeBytes / 1024} КБ. " +
+            "Отправлено администраторам: ${result.sentToAdmins}/${result.targetAdmins}."
     }
 
     private companion object {

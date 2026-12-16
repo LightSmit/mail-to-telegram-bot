@@ -142,7 +142,7 @@ A mailbox can deliver to a team group chat. Buttons under emails work for every 
 
 ### For the service owner
 - `/health` endpoint for external monitoring (UptimeRobot and similar).
-- Daily database backup, sent to the admins as a file.
+- Daily AES-256-GCM encrypted database backup, sent to the admins as an encrypted file.
 - The bot sets its own description and commands in Telegram in two languages.
 - Users can delete all their data with one command.
 
@@ -226,7 +226,7 @@ Caddy serves the React app. Requests to `/api` reach the bot with Telegram's sig
 | Browser-level attacks | HSTS, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`; CORS is off (the app and the API share one origin) |
 | Data loss | Daily backups, an outbox that survives restarts, full user data deletion on request |
 
-Secrets (`TELEGRAM_BOT_TOKEN`, `ENCRYPTION_KEY`, `INBOUND_SECRET`) live only in `.env` on the server and never reach the repository. The web container (Caddy) only receives `DOMAIN` and `OLD_DOMAIN`, not the whole `.env`.
+Secrets (`TELEGRAM_BOT_TOKEN`, `ENCRYPTION_KEY`, `INBOUND_SECRET`, `BACKUP_ENCRYPTION_KEY`) live only in `.env` on the server and never reach the repository. The web container (Caddy) only receives `DOMAIN` and `OLD_DOMAIN`, not the whole `.env`.
 
 ---
 
@@ -341,7 +341,8 @@ All settings live in `.env` (commented in [.env.example](.env.example)).
 | `INBOUND_DOMAIN` / `INBOUND_SECRET` | — | Passwordless forwarding mode |
 | `IMAP_SAFETY_POLL_SECONDS` | `15` | Mailbox safety check interval |
 | `MAX_ATTACHMENT_SIZE_MB` | `45` | Larger attachments are not sent to Telegram |
-| `BACKUP_HOUR` / `BACKUP_KEEP` | `4` / `7` | Daily backup hour and copies kept |
+| `BACKUP_HOUR` / `BACKUP_KEEP` | `4` / `7` | Daily backup hour and encrypted copies kept |
+| `BACKUP_ENCRYPTION_KEY` | — | Separate random 32-byte Base64 key; required to create backups |
 | `REPLY_ENABLED` | `false` | Reply from Telegram (needs open SMTP 465/587) |
 | `SUPPORT_CONTACT` | — | Contact for payment questions |
 | `TELEGRAM_PROXY_URL` | — | HTTP proxy for the Telegram Bot API only |
@@ -382,3 +383,11 @@ The admin panel in the Mini App covers all of this and more.
 Proprietary, all rights reserved. Use, copying or distribution requires the author's written permission, see [LICENSE](LICENSE).
 
 © 2026 Matvey ([LightSmit](https://github.com/LightSmit))
+
+## Encrypted backups and offline recovery
+
+Set `BACKUP_ENCRYPTION_KEY` in the server `.env` to an independent random 32-byte key encoded as Base64 (`openssl rand -base64 32`). Keep an offline copy of this key and the original `ENCRYPTION_KEY` in a secure place, separately from backups. Never commit or send either key in Telegram. Preserve old keys if rotating them. Missing or invalid backup keys disable backup creation, not mail delivery. There is no plaintext fallback.
+
+New backups use `.db.gz.enc`: AES-256-GCM with a fresh 96-bit nonce and an authenticated version header. The snapshot is compressed into the encryption stream. Only encrypted archives are sent to Telegram. `BACKUP_KEEP` applies to encrypted archives; old `.db.gz` files are left untouched until a verified replacement is available. `BACKUP_SEND_TO_ADMINS` controls scheduled uploads; manual `/backup` requests still request an upload. Temporary raw SQLite snapshots are held in a private directory and normally removed even on cancellation; a hard crash can leave a `.backup-work-*` directory. Inspect and remove abandoned temporary directories after confirming no backup is running.
+
+To recover offline with Node.js, set `BACKUP_ENCRYPTION_KEY` in the local process environment securely, then run `node deploy/restore-backup.cjs archive.db.gz.enc recovered.db` in a private directory or use absolute paths. Choose a new output file on NTFS or another filesystem supporting hard links. The tool authenticates the archive before publishing the decompressed SQLite file and refuses to overwrite an existing file. Run `sqlite3 recovered.db "PRAGMA integrity_check;"` (must return `ok`) before using the recovered copy. This command does not replace the live database. For an actual restore, stop the bot, preserve the current database and WAL files, and restore the original mailbox-encryption configuration as well. Delete plaintext recovery files when no longer needed.

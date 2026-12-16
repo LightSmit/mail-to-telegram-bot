@@ -20,6 +20,10 @@ logs/
 *.log
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+*.db.gz
+*.db.gz.enc
 *.sqlite
 *.sqlite3
 
