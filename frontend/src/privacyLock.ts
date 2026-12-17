@@ -61,7 +61,7 @@ function parseConfig(raw: string | null): Config | null {
   return { minutes: 0, digest: '' };
 }
 const config = read();
-const device = key && app.platform === 'ios' && app.isVersionAtLeast?.('9.0') ? app.DeviceStorage : undefined;
+const device = key && (app.platform === 'ios' || app.platform === 'tdesktop') && app.isVersionAtLeast?.('9.0') ? app.DeviceStorage : undefined;
 const deviceKey = key.replaceAll('.', '_');
 let state: State = { wait: 0, checking: !!device, blocked: !storageOK && !!initData, config, locked: !!config, busy: false, ready: false, error: null, replacing: false, pending: '', settings: false };
 const listeners = new Set<() => void>();
