@@ -1,3 +1,4 @@
+import { request as apiRequest } from './api'
 import WebApp from './twa'
 import { initData } from './telegram'
 
@@ -24,9 +25,16 @@ const app = WebApp as unknown as {
   isActive?: boolean;
 };
 export const delays = [0, 1, 5, 15, 30];
-type Config = { minutes: number; digest: string; salt?: string; verifier?: string };
-type State = { checking: boolean; blocked: boolean; config: Config | null; locked: boolean; busy: boolean; ready: boolean;
-  error: 'failed' | 'storage' | 'invalid' | null; pending: string; settings: boolean };
+export type Mode = 'pin4' | 'pin6' | 'password';
+export function validSecret(mode: Mode, input: string) {
+  if (mode === 'pin4') return /^[0-9]{4}$/.test(input);
+  if (mode === 'pin6') return /^[0-9]{6}$/.test(input);
+  const length = Array.from(input).length;
+  return mode === 'password' && length >= 8 && length <= 16 && !!input.trim();
+}
+type Config = { minutes: number; digest: string; salt?: string; verifier?: string; mode?: Mode; record?: string };
+type State = { replacing: boolean; wait: number; checking: boolean; blocked: boolean; config: Config | null; locked: boolean; busy: boolean; ready: boolean;
+  error: 'network' | 'limited' | 'failed' | 'storage' | 'invalid' | null; pending: string; settings: boolean };
 
 // Идентификатор нужен только для выбора локальных настроек. API проверяет initData отдельно.
 function namespace() {
@@ -55,7 +63,7 @@ function parseConfig(raw: string | null): Config | null {
 const config = read();
 const device = key && app.platform === 'ios' && app.isVersionAtLeast?.('9.0') ? app.DeviceStorage : undefined;
 const deviceKey = key.replaceAll('.', '_');
-let state: State = { checking: !!device, blocked: !storageOK && !!initData, config, locked: !!config, busy: false, ready: false, error: null, pending: '', settings: false };
+let state: State = { wait: 0, checking: !!device, blocked: !storageOK && !!initData, config, locked: !!config, busy: false, ready: false, error: null, replacing: false, pending: '', settings: false };
 const listeners = new Set<() => void>();
 export function subscribe(fn: () => void) {
   listeners.add(fn);
@@ -88,14 +96,17 @@ function mirror(next: Config | null) {
   else localStorage.removeItem(key);
 }
 async function loadDevice() {
+  const ticket = epoch;
   const store = device;
   if (!store) return;
   try {
     const raw = await request<string | null>((done, fail) => store.getItem(deviceKey,
       (err, value) => err ? fail() : done(value ?? null)));
+    if (ticket !== epoch) return;
     const next = raw === null || raw === '' ? read() : raw === 'null' ? null : parseConfig(raw);
     if (!storageOK) throw Error();
     if (!raw && next) await persist(next);
+    if (ticket !== epoch) return;
     mirror(next);
     update({ checking: false, config: next, locked: !!next });
   } catch { update({ checking: false, blocked: true }); }
@@ -104,8 +115,13 @@ async function save(next: Config | null) {
   if (!storageOK) throw Error();
   const ticket = epoch;
   await persist(next);
-  mirror(next);
-  update({ config: next, locked: !!next && (ticket !== epoch || hiddenAt !== null), pending: '', error: null });
+  try { mirror(next); } catch {
+    if (device) update({ blocked: true });
+    throw Error();
+  }
+  clearTimeout(expiry);
+  passwordData = undefined;
+  update({ config: next, locked: !!next && (ticket !== epoch || hiddenAt !== null), replacing: false, pending: '', error: null });
 }
 async function verifyPassword(password: string, salt: string) {
   const enc = new TextEncoder();
@@ -114,7 +130,35 @@ async function verifyPassword(password: string, salt: string) {
     salt: enc.encode(salt), iterations: 600000 }, material, 256);
   return hex(new Uint8Array(bits));
 }
-let passwordData: Pick<Config, 'salt' | 'verifier'> | undefined;
+let passwordData: Pick<Config, 'salt' | 'record' | 'mode'> | undefined;
+
+async function online(proof: string, ticket: number, record?: string) {
+  try {
+    const response = await apiRequest('/privacy/local-lock', 'POST', { proof, record });
+    if (ticket !== epoch) return;
+    if (response.status === 429) {
+      update({ error: 'limited', wait: Number(response.headers.get('Retry-After')) || 60 });
+      return;
+    }
+    if (response.status === 403) { update({ error: 'failed' }); return; }
+    if (!response.ok) throw Error();
+    const result = await response.json();
+    if (record !== undefined && result?.ok === true) return true;
+    if (record === undefined && typeof result?.record === 'string' && /^[a-f0-9]{96}$/.test(result.record)) {
+      return result.record as string;
+    }
+    throw Error();
+  } catch {
+    if (ticket === epoch) update({ error: 'network' });
+  }
+}
+let expiry: ReturnType<typeof setTimeout> | undefined;
+function beginReset() {
+  clearTimeout(expiry);
+  passwordData = undefined;
+  update({ replacing: true });
+  expiry = setTimeout(() => { if (state.replacing) discard(); }, 180000);
+}
 function hex(bytes: Uint8Array) {
   return Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 }
@@ -125,10 +169,16 @@ function promptBio(run: (done: (ok: boolean) => void) => void) {
   return new Promise<boolean>(resolve => run(resolve));
 }
 let hiddenAt: number | null = null;
-export async function action(kind: 'password' | 'enable' | 'confirm' | 'disable' | 'unlock' | 'recover', reason: string, code = '') {
-  if (state.busy || hiddenAt !== null) return;
-  if (state.locked && kind !== 'unlock' && kind !== 'recover') return;
-  if ((kind === 'enable' || kind === 'password') && state.config) return;
+export async function action(kind: 'password' | 'enable' | 'confirm' | 'disable' | 'unlock' | 'recover' | 'change',
+  reason: string, code = '', mode: Mode = 'password') {
+  if (state.pending && kind !== 'confirm') return;
+  if (state.busy || state.checking || state.blocked || hiddenAt !== null) return;
+  if (state.replacing) {
+    if (kind !== 'password' && kind !== 'confirm') return;
+  } else {
+    if (state.locked && kind !== 'unlock' && kind !== 'recover') return;
+    if ((kind === 'enable' || kind === 'password' || kind === 'confirm') && state.config) return;
+  }
   cancel();
   const ticket = epoch;
   update({ busy: true, error: null });
@@ -139,31 +189,40 @@ export async function action(kind: 'password' | 'enable' | 'confirm' | 'disable'
   try {
     if (kind === 'recover') {
       const hash = await digest(code.replace(/[\s-]/g, '').toLowerCase());
-      if (ticket !== epoch) return;
+      if (ticket !== epoch || hiddenAt !== null) return;
       if (hash !== state.config?.digest) { update({ error: 'invalid' }); return; }
-      await save(null);
+      beginReset();
       return;
     }
     if (kind === 'confirm') {
-      if (!state.pending || state.config) return;
+      if (!state.pending || (state.replacing && !passwordData)) return;
+      if (code.trim().toLowerCase() !== state.pending.slice(-8)) { update({ error: 'invalid' }); return; }
       const hash = await digest(state.pending);
-      if (ticket === epoch) await save({ digest: hash, minutes: 0, ...passwordData });
+      if (ticket === epoch) await save({ digest: hash, minutes: state.config?.minutes ?? 0, ...passwordData });
       return;
     }
     if (kind === 'password') {
-      if (code.length < 10) throw Error();
+      if (!validSecret(mode, code)) throw Error();
       const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-      const verifier = await verifyPassword(code, salt);
+      const proof = await verifyPassword(code, salt);
       if (ticket !== epoch) return;
-      passwordData = { salt, verifier };
+      const record = await online(proof, ticket);
+      if (ticket !== epoch || typeof record !== 'string') return;
+      passwordData = { salt, record, mode };
       update({ pending: hex(crypto.getRandomValues(new Uint8Array(16))) });
       return;
     }
-    if (state.config?.salt) {
-      const hash = await verifyPassword(code, state.config.salt);
+    const current = state.config;
+    if (current?.salt) {
+      const proof = await verifyPassword(code, current.salt);
       if (ticket !== epoch) return;
-      if (hash !== state.config?.verifier) { update({ error: 'failed' }); return; }
+      if (current.mode || current.record) {
+        if (!current.record) throw Error();
+        const ok = await online(proof, ticket, current.record);
+        if (ticket !== epoch || ok !== true) return;
+      } else if (proof !== current.verifier) { update({ error: 'failed' }); return; }
       if (kind === 'disable') await save(null);
+      else if (kind === 'change') beginReset();
       else update({ locked: false });
       return;
     }
@@ -181,7 +240,8 @@ export async function action(kind: 'password' | 'enable' | 'confirm' | 'disable'
     if (!ok) throw Error();
     if (kind === 'enable') {
       update({ pending: hex(crypto.getRandomValues(new Uint8Array(16))) });
-    } else if (kind === 'disable') await save(null);
+    } else if (kind === 'change') beginReset();
+    else if (kind === 'disable') await save(null);
     else update({ locked: false });
   } catch {
     if (ticket === epoch) update({ error: kind === 'confirm' || kind === 'disable' ? 'storage' : 'failed' });
@@ -190,12 +250,14 @@ export async function action(kind: 'password' | 'enable' | 'confirm' | 'disable'
   }
 }
 export function discard() {
-  if (state.locked) return;
+  if (state.checking || (state.locked && !state.replacing)) return;
+  clearTimeout(expiry);
+  passwordData = undefined;
   cancel();
-  update({ pending: '', error: null, busy: false });
+  update({ replacing: false, pending: '', error: null, busy: false });
 }
 export async function setDelay(minutes: number) {
-  if (state.config && !state.locked && !state.busy && delays.includes(minutes)) {
+  if (!state.replacing && state.config && !state.locked && !state.busy && delays.includes(minutes)) {
     const next = { ...state.config, minutes };
     update({ busy: true });
     try { await save(next); } catch { update({ error: 'storage' }); }
@@ -205,7 +267,7 @@ export async function setDelay(minutes: number) {
 export function lock() {
   if (!state.config) return;
   cancel();
-  update({ locked: true, pending: '', busy: false, error: null });
+  update({ locked: true, replacing: false, pending: '', busy: false, error: null });
 }
 export function permissions() {
   try { bio?.openSettings(); } catch { update({ error: 'failed' }); }
@@ -217,7 +279,8 @@ function visibility() {
   if (document.hidden || inactive || away) {
     if (hiddenAt !== null) return;
     hiddenAt = Date.now();
-    if (state.pending || (!state.config && state.busy)) discard();
+    if (state.replacing || state.pending || (!state.config && state.busy)) discard();
+    if (state.locked && state.config?.salt && state.busy) lock();
     if (!state.config) return;
     document.documentElement.classList.add('mail-covered');
     if (!state.locked) {
@@ -252,10 +315,11 @@ export function startPrivacy() {
   window.addEventListener('pageshow', () => { away = false; visibility(); });
   window.addEventListener('storage', event => {
     if (event.key !== key && event.key !== null) return;
-    if (device) { cancel(); update({ checking: true, busy: false, pending: '' }); void loadDevice(); return; }
+    clearTimeout(expiry); passwordData = undefined;
+    if (device) { cancel(); update({ checking: true, replacing: false, busy: false, pending: '' }); void loadDevice(); return; }
     cancel();
     const next = read();
-    update({ config: next, locked: !!next, busy: false, pending: '', error: null });
+    update({ config: next, locked: !!next, busy: false, replacing: false, pending: '', error: null });
   });
   app.onEvent?.('deactivated', () => { inactive = true; visibility(); });
   app.onEvent?.('activated', () => { inactive = false; visibility(); init(); });

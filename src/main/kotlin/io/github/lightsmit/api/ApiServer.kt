@@ -600,6 +600,10 @@ class ApiServer(
                 }
 
                 miniAppApi(botToken, this@ApiServer::prepareRequest) {
+                    localLockRoutes(LocalLock(io.github.lightsmit.config.Environment.require("ENCRYPTION_KEY"))) {
+                        it.attributes[UserIdKey]
+                    }
+
                     // Режим «Пересылка без пароля»: показывать ли его в приложении
                     get("/forwarding") {
                         val service = inbound

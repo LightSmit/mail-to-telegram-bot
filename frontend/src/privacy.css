@@ -9,3 +9,10 @@ html.mail-covered #root { visibility: hidden !important; }
 .privacy-gate p { margin: 0; color: var(--hint); }
 .privacy-gate p[role="alert"] { color: var(--danger); }
 .privacy-gate input { min-width: 0; width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--hint); padding: 12px; border-radius: 12px; font-size: 16px; }
+.lock-form { display: grid; width: 100%; gap: 12px; padding: 14px 16px; }
+.lock-form input, .lock-form select { min-width: 0; width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--hint); border-radius: 12px; padding: 12px; font-size: 16px; }
+.lock-form small { color: var(--hint); line-height: 1.4; }
+.lock-form input[inputmode="numeric"] { text-align: center; letter-spacing: .3em; }
+.lock-form input::placeholder { letter-spacing: normal; }
+.lock-form code { color: var(--link); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.lock-form button:disabled { opacity: .5; }
