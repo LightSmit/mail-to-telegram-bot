@@ -1,10 +1,12 @@
+import WebApp from './twa'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, setSession, stateToken } from './api'
 import { lang } from './i18n'
 import { Group, Row } from './ui'
 
 const ru = lang === 'ru';
-type Reply = { status: string; token?: string; salt?: string; seconds?: number };
+type Device = { id: string; label: string; seen: number; expires: number; current: boolean; trusted: boolean };
+type Reply = { devices?: Device[]; status: string; token?: string; salt?: string; seconds?: number };
 const Context = createContext<{ enabled: boolean; refresh: () => void }>({ enabled: false, refresh: () => {} });
 const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -21,8 +23,9 @@ async function send(op: string, fields = {}): Promise<Reply> {
   return await res.json();
 }
 
-function Form({ op, salt, done }: { op: string; salt: string; done: (reply: Reply) => void }) {
+function Form({ op, salt, done, target }: { target?: string; op: string; salt: string; done: (reply: Reply) => void }) {
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(false);
   const [again, setAgain] = useState('');
   const [code, setCode] = useState('');
   const [suffix, setSuffix] = useState('');
@@ -42,9 +45,9 @@ function Form({ op, salt, done }: { op: string; salt: string; done: (reply: Repl
     try {
       const currentSalt = setup ? random() : salt;
       const result = await send(op, reset ? { recovery: password.replace(/[\s-]/g, '').toLowerCase() }
-        : { salt: currentSalt, proof: await proof(password, currentSalt), recovery: code });
+        : { salt: currentSalt, target, remember, label: String(WebApp.platform || 'Telegram'), proof: await proof(password, currentSalt), recovery: code });
       if (!mounted.current) return;
-      if (result.status === 'open' || result.status === 'off' || result.status === 'enabled') done(result);
+      if (result.status === 'revoked' || result.status === 'open' || result.status === 'off' || result.status === 'enabled') done(result);
       else if (result.status === 'wait') setError((ru ? 'Повторите через ' : 'Retry in ') + result.seconds + ' s');
       else setError(ru ? 'Проверьте данные или перезапустите приложение.' : 'Check input or reopen the app.');
     } catch { setError(ru ? 'Ошибка связи. Откройте приложение заново.' : 'Connection error. Reopen the app.'); }
@@ -65,6 +68,12 @@ function Form({ op, salt, done }: { op: string; salt: string; done: (reply: Repl
       <input placeholder={ru ? 'Последние 8 знаков кода' : 'Last 8 characters'} autoComplete="off" value={suffix}
         onChange={e => setSuffix(e.target.value)} />
     </>}
+    {op === 'unlock' && <label>
+      <input type="checkbox" style={{ width: 'auto' }} checked={remember} onChange={e => setRemember(e.target.checked)} />
+      {ru ? ' Запомнить на 30 дней на этом личном устройстве' : ' Trust this personal device for 30 days'}
+      <small style={{ display: 'block' }}>{ru ? 'В этом браузере пароль аккаунта запрашиваться не будет. Включите локальную блокировку.' :
+        'This browser can skip the account password. Enable a local lock.'}</small>
+    </label>}
     {error && <small role="alert">{error}</small>}
     <button className="primary big" disabled={busy || !password || (setup && (password.trim().length < 12 ||
       password !== again || (!!code && suffix !== code.slice(-8))))}>
@@ -73,6 +82,43 @@ function Form({ op, salt, done }: { op: string; salt: string; done: (reply: Repl
         (ru ? 'Подтвердить' : 'Confirm')}
     </button>
   </form>;
+}
+
+function Devices() {
+  const [list, setList] = useState<Device[]>();
+  const [salt, setSalt] = useState('');
+  const [target, setTarget] = useState('');
+  const [error, setError] = useState(false);
+  async function load() {
+    setError(false);
+    setTarget('');
+    try {
+      const r = await send('devices');
+      if (r.status !== 'open' || !r.devices || !r.salt) throw Error();
+      setSalt(r.salt);
+      setList(r.devices);
+    } catch { setError(true); }
+  }
+  const date = (v: number) => new Date(v).toLocaleString(ru ? 'ru-RU' : 'en-US');
+  const selected = list?.find(d => d.id === target);
+  return <>
+    <Row accent title={list ? (ru ? 'Обновить список' : 'Refresh list') : (ru ? 'Мои устройства' : 'My devices')}
+      onClick={() => void load()} />
+    {error && <p role="alert">{ru ? 'Не удалось загрузить сеансы' : 'Unable to load sessions'}</p>}
+    {list?.map(d => <Row key={d.id}
+      title={(d.label || 'Telegram') + (d.current ? (ru ? ' · текущий сеанс' : ' · current') : '')}
+      subtitle={(ru ? 'Активность ' : 'Active ') + date(d.seen) +
+        (d.trusted ? (ru ? ' · Доверие до ' : ' · Trusted until ') : (ru ? ' · Сеанс до ' : ' · Session until ')) + date(d.expires)}
+      onClick={d.current ? undefined : () => setTarget(d.id)} />)}
+    {list && list.length > 1 && <Row danger title={ru ? 'Завершить все другие сеансы' : 'End all other sessions'}
+      onClick={() => setTarget('others')} />}
+    {target && <>
+      <p className="privacy-code">{target === 'others' ? (ru ? 'Отозвать все другие сеансы и доверие?' : 'Revoke all other sessions and trust?')
+        : (ru ? 'Завершить сеанс и отозвать доверие · ' : 'End session and revoke trust · ') + selected?.label}</p>
+      <Form key={target} op="revoke" target={target} salt={salt} done={() => void load()} />
+      <Row title={ru ? 'Отмена' : 'Cancel'} onClick={() => setTarget('')} />
+    </>}
+  </>;
 }
 
 export function AccountSettings() {
@@ -96,7 +142,8 @@ export function AccountSettings() {
       subtitle={ru ? 'Все устройства · сессия 15 минут · сообщения в чате остаются видимыми' :
         'All devices · 15 minute session · chat messages remain visible'} onClick={() => void toggle()} />
     {show && <Form op={enabled ? 'disable' : 'enable'} salt={salt} done={refresh} />}
-    {enabled && <Row title={ru ? 'Завершить сеанс' : 'End session'} onClick={refresh} />}
+    {enabled && <Devices />}
+    {enabled && <Row title={ru ? 'Выйти и забыть это устройство' : 'End session'} onClick={refresh} />}
   </Group>;
 }
 
@@ -107,7 +154,11 @@ export function AccountGate({ children }: { children: ReactNode }) {
     let alive = true;
     function refresh() { window.location.reload(); }
     window.addEventListener('mail-session-expired', refresh);
-    void send('status').then(r => { if (alive) setState(r); })
+    void send('resume').then(r => {
+      if (!alive) return;
+      if (r.status === 'open' && r.token) setSession(r.token);
+      setState(r);
+    })
       .catch(() => { if (alive) setState({ status: 'error' }); });
     return () => {
       alive = false;
@@ -119,11 +170,17 @@ export function AccountGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (state.status !== 'open') return;
     const timeout = setTimeout(() => window.location.reload(), 900000);
-    return () => clearTimeout(timeout);
+    let live = true;
+    const poll = setInterval(() => {
+      void send('status').then(r => {
+        if (live && r.status !== 'open') window.location.reload();
+      }).catch(() => {});
+    }, 30000);
+    return () => { live = false; clearTimeout(timeout); clearInterval(poll); };
   }, [state.status]);
   function refresh() {
     setState({ status: 'loading' });
-    const closing = stateToken() ? send('logout') : Promise.resolve();
+    const closing = stateToken() ? send('signout') : Promise.resolve();
     setSession('');
     void closing.catch(() => {}).finally(() => window.location.reload());
   }

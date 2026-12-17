@@ -64,4 +64,44 @@ class AccountGateTest {
         assertEquals("locked", gate.run(1, token, status).status)
         assertEquals("off", gate.run(1, "", GateInput("disable", proof)).status)
     }
+
+    @Test fun rememberedBrowser() = scenario {
+        val cookie = gate.secret()
+        gate.run(1, "", enable)
+        gate.run(2, "", enable)
+        gate.run(1, "", unlock.copy(remember = true), cookie)
+        gate = AccountGate { time }
+        val resume = GateInput("resume")
+        assertEquals("locked", gate.run(2, "", resume, cookie).status)
+        assertEquals("open", gate.run(1, "", resume, cookie).status)
+        time += 2592000000L
+        assertEquals("locked", gate.run(1, "", resume, cookie).status)
+    }
+
+    @Test fun revokeDevice() = scenario {
+        gate.run(1, "", enable)
+        val first = gate.run(1, "", unlock).token
+        val cookie = gate.secret()
+        val second = gate.run(1, "", unlock.copy(remember = true), cookie).token
+        val devices = gate.run(1, first, GateInput("devices")).devices
+        val target = devices.single { !it.current }.id
+        val revoke = GateInput("revoke", target = target)
+        assertEquals("invalid", gate.run(1, first, revoke).status)
+        assertEquals("revoked", gate.run(1, first, revoke.copy(proof = proof)).status)
+        assertEquals("locked", gate.run(1, second, status).status)
+        assertEquals("locked", gate.run(1, "", GateInput("resume"), cookie).status)
+    }
+
+    @Test fun revokeOthersAndRecover() = scenario {
+        gate.run(1, "", enable)
+        val cookie = gate.secret()
+        val first = gate.run(1, "", unlock.copy(remember = true), cookie).token
+        val second = gate.run(1, "", unlock).token
+        gate.run(1, first, GateInput("revoke", proof, target = "others"))
+        assertEquals("open", gate.run(1, first, status).status)
+        assertEquals("locked", gate.run(1, second, status).status)
+        gate.run(1, "", GateInput("recover", recovery = code))
+        gate.run(1, "", enable)
+        assertEquals("locked", gate.run(1, "", GateInput("resume"), cookie).status)
+    }
 }
