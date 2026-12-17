@@ -1,84 +1,93 @@
 package io.github.lightsmit.api
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.net.URLDecoder
 import java.security.MessageDigest
+import java.time.Instant
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 object TelegramAuthValidator {
-
     private const val ALGORITHM = "HmacSHA256"
+    private const val CLOCK_SKEW_SECONDS = 120L
+    private val hashFormat = Regex("[0-9a-f]{64}")
+    private val fieldName = Regex("[a-zA-Z0-9_]+")
+    private val json = Json { ignoreUnknownKeys = true }
 
-    /** Причина отказа. Нужна для диагностики: из одного лишь "401" не видно, что именно не так. */
     enum class Failure {
-        EMPTY_INIT_DATA,
-        MALFORMED,
-        NO_HASH,
-        NO_AUTH_DATE,
-        EXPIRED,
-        HASH_MISMATCH,
+        EMPTY_INIT_DATA, MALFORMED, NO_HASH, NO_AUTH_DATE, EXPIRED, FUTURE_DATE,
+        HASH_MISMATCH, INVALID_USER,
     }
+
+    @Serializable
+    data class User(val id: Long, @SerialName("language_code") val languageCode: String? = null)
 
     data class Result(
         val failure: Failure?,
         val authAgeSeconds: Long? = null,
+        val user: User? = null,
     ) {
-        val ok: Boolean get() = failure == null
+        val ok: Boolean get() = failure == null && user != null
     }
 
-    /**
-     * Проверяет подпись initData из Telegram.WebApp.
-     * @param initData Строка, полученная из Telegram.WebApp.initData
-     * @param botToken Токен бота от BotFather
-     * @param maxAgeSeconds Максимальный возраст авторизации (защита от replay-атак)
-     */
-    fun inspect(initData: String, botToken: String, maxAgeSeconds: Long = 86400): Result {
+    /** Проверяем и извлекаем пользователя из одного набора полей Telegram WebApp. */
+    fun inspect(
+        initData: String,
+        botToken: String,
+        maxAgeSeconds: Long = 86_400L,
+        nowSeconds: Long = Instant.now().epochSecond,
+    ): Result {
         if (initData.isBlank()) return Result(Failure.EMPTY_INIT_DATA)
-
-        return try {
-            // Парсим параметры из query-строки
-            val params = initData.split("&").associate { pair ->
-                val parts = pair.split("=", limit = 2)
-                val key = parts[0]
-                val value = if (parts.size > 1) URLDecoder.decode(parts[1], "UTF-8") else ""
-                key to value
+        if (botToken.isBlank() || maxAgeSeconds < 0 || nowSeconds < 0) return Result(Failure.MALFORMED)
+        val fields = sortedMapOf<String, String>()
+        try {
+            for (pair in initData.splitToSequence('&')) {
+                val split = pair.indexOf('=')
+                if (split <= 0) return Result(Failure.MALFORMED)
+                val name = URLDecoder.decode(pair.substring(0, split), Charsets.UTF_8)
+                if (!fieldName.matches(name) || name in fields) return Result(Failure.MALFORMED)
+                val value = URLDecoder.decode(pair.substring(split + 1), Charsets.UTF_8)
+                if ('\n' in value || '\r' in value) return Result(Failure.MALFORMED)
+                fields[name] = value
             }
-
-            val receivedHash = params["hash"] ?: return Result(Failure.NO_HASH)
-            val authDate = params["auth_date"]?.toLongOrNull() ?: return Result(Failure.NO_AUTH_DATE)
-
-            // Защита от старых токенов
-            val age = System.currentTimeMillis() / 1000 - authDate
-            if (age > maxAgeSeconds) return Result(Failure.EXPIRED, age)
-
-            // Сортировка по алфавиту. В строку входят все поля, кроме hash
-            // (поле signature для проверки по токену бота НЕ исключается).
-            val dataCheckString = params.filterKeys { it != "hash" }
-                .entries
-                .sortedBy { it.key }
-                .joinToString("\n") { "${it.key}=${it.value}" }
-
-            // Secret Key: HMAC-SHA256(botToken, "WebAppData")
-            val secretKeyMac = Mac.getInstance(ALGORITHM).apply {
-                init(SecretKeySpec("WebAppData".toByteArray(), ALGORITHM))
-            }
-            val secretKey = secretKeyMac.doFinal(botToken.toByteArray())
-
-            // Хэш: HMAC-SHA256(dataCheckString, secretKey)
-            val hashMac = Mac.getInstance(ALGORITHM).apply {
-                init(SecretKeySpec(secretKey, ALGORITHM))
-            }
-            val calculatedHash = hashMac.doFinal(dataCheckString.toByteArray())
-                .joinToString("") { "%02x".format(it) }
-
-            // Сравнение за постоянное время
-            val equal = MessageDigest.isEqual(
-                receivedHash.toByteArray(),
-                calculatedHash.toByteArray(),
-            )
-            if (equal) Result(null, age) else Result(Failure.HASH_MISMATCH, age)
-        } catch (e: Exception) {
-            Result(Failure.MALFORMED)
+        } catch (_: IllegalArgumentException) {
+            return Result(Failure.MALFORMED)
         }
+
+        val hash = fields.remove("hash") ?: return Result(Failure.NO_HASH)
+        if (!hashFormat.matches(hash)) return Result(Failure.MALFORMED)
+        val date = fields["auth_date"]?.toLongOrNull()?.takeIf { it > 0 }
+            ?: return Result(Failure.NO_AUTH_DATE)
+        val age = nowSeconds - date
+        if (age < -CLOCK_SKEW_SECONDS) return Result(Failure.FUTURE_DATE, age)
+        if (age > maxAgeSeconds) return Result(Failure.EXPIRED, age)
+
+        // В проверку по токену бота входит и signature, если Telegram передал это поле.
+        val payload = fields.entries.joinToString("\n") { (k, v) -> "$k=$v" }
+        val secret = hmac("WebAppData".toByteArray(), botToken)
+        val expected = try {
+            hmac(secret, payload)
+        } finally {
+            secret.fill(0)
+        }
+        if (!MessageDigest.isEqual(expected, java.util.HexFormat.of().parseHex(hash))) {
+            return Result(Failure.HASH_MISMATCH, age)
+        }
+
+        val rawUser = fields["user"] ?: return Result(Failure.INVALID_USER, age)
+        val user = try {
+            json.decodeFromString(User.serializer(), rawUser)
+        } catch (_: IllegalArgumentException) {
+            return Result(Failure.INVALID_USER, age)
+        }
+        if (user.id <= 0) return Result(Failure.INVALID_USER, age)
+        return Result(null, age, user)
+    }
+
+    private fun hmac(key: ByteArray, text: String): ByteArray = Mac.getInstance(ALGORITHM).run {
+        init(SecretKeySpec(key, ALGORITHM))
+        doFinal(text.toByteArray(Charsets.UTF_8))
     }
 }

@@ -48,11 +48,6 @@ import io.ktor.server.routing.*
 import io.ktor.util.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
-import java.net.URLDecoder
 
 // --- DTO Модели для приема и отдачи JSON ---
 @Serializable
@@ -398,7 +393,7 @@ class ApiServer(
         return (if (inline) "inline" else "attachment") + "; filename=\"$ascii\"; filename*=UTF-8''$encoded"
     }
 
-    // Ключ для проброса Telegram User ID между перехватчиком и роутом
+    // Ключ для проброса Telegram User ID между плагином и маршрутом
     private val UserIdKey = AttributeKey<Long>("UserId")
     // Язык интерфейса пользователя (из Telegram): на нем отвечаем ошибками
     private val LangKey = AttributeKey<Lang>("Lang")
@@ -441,6 +436,46 @@ class ApiServer(
         )
     }
 
+    private suspend fun prepareRequest(call: ApplicationCall, user: TelegramAuthValidator.User) {
+        val userId = user.id
+        val strict = strictLimiter(call.request.local.method, call.request.path())
+        val limiter = when {
+            !generalLimiter.tryAcquire(userId) -> generalLimiter
+            strict != null && !strict.tryAcquire(userId) -> strict
+            else -> null
+        }
+        // При превышении лимита не обращаемся к хранилищу и не меняем статистику.
+        if (limiter != null) {
+            val wait = limiter.retryAfterSeconds(userId)
+            call.response.header(HttpHeaders.RetryAfter, wait.toString())
+            val message = if (Lang.fromCode(user.languageCode) == Lang.RU) {
+                "Слишком много запросов. Попробуй снова через $wait с."
+            } else {
+                "Too many requests. Try again in $wait s."
+            }
+            call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to message))
+            return
+        }
+
+        call.attributes.put(UserIdKey, userId)
+        try {
+            onUserSeen(userId, user.languageCode)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            call.application.environment.log.warn("Could not update Mini App user activity")
+        }
+        funnel?.onAppOpen(userId)
+        val language = try {
+            resolveLanguage(userId, user.languageCode)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Lang.fromCode(user.languageCode)
+        }
+        call.attributes.put(LangKey, language)
+    }
+
     fun start() {
         embeddedServer(Netty, port = port) {
             if (corsOrigins.isNotEmpty()) install(CORS) {
@@ -449,7 +484,7 @@ class ApiServer(
                     allowHost(origin.substringAfter("://").trimEnd('/'), schemes = listOf(scheme))
                 }
                 allowHeader(HttpHeaders.ContentType)
-                allowHeader("X-Telegram-Init-Data")
+                allowHeader(INIT_DATA_HEADER)
                 allowMethod(HttpMethod.Options)
                 allowMethod(HttpMethod.Get)
                 allowMethod(HttpMethod.Post)
@@ -463,14 +498,20 @@ class ApiServer(
                 json(Json { ignoreUnknownKeys = true; encodeDefaults = true })
             }
 
-            // Лог каждого запроса: метод, путь, статус, время
-            install(CallLogging)
+            // Записываем только метод, раздел, статус и время обработки.
+            install(CallLogging) {
+                format { call ->
+                    val endpoint = logEndpoint(call.request.path())
+                    val status = call.response.status()?.value ?: 0
+                    "${call.request.local.method.value} $endpoint $status ${call.processingTimeMillis()}ms"
+                }
+            }
 
             // Любое необработанное исключение логируем и отдаем как JSON 500
             install(StatusPages) {
                 exception<Throwable> { call, cause ->
                     call.application.environment.log.error(
-                        "Unhandled error on ${call.request.local.method.value} ${call.request.local.uri}",
+                        "Unhandled error on ${call.request.local.method.value} ${logEndpoint(call.request.path())}",
                         cause,
                     )
                     call.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Internal error"))
@@ -492,113 +533,73 @@ class ApiServer(
                     call.respond(if (BotHealth.healthy()) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable)
                 }
 
-                route("/api") {
-
-                    // Перехватчик: Защита всех эндпоинтов /api
-                    intercept(ApplicationCallPipeline.Call) {
-                        // Письма из Cloudflare: своя проверка по секрету, без данных Telegram
-                        if (call.request.path() == INBOUND_PATH) return@intercept
-                        // Скачивание вложения: право на файл - в подписанной ссылке (ее открывает сам Telegram)
-                        if (call.request.path().startsWith("$FILES_PATH/")) return@intercept
-
-                        val initData = call.request.headers["X-Telegram-Init-Data"].orEmpty()
-                        val auth = TelegramAuthValidator.inspect(initData, botToken)
-
-                        if (!auth.ok) {
-                            // Без самих данных: initData содержит данные пользователя
-                            call.application.environment.log.warn(
-                                "API auth rejected for {} {}: reason={}, initData length={}, auth_date age={}s",
-                                call.request.local.method.value,
-                                call.request.local.uri,
-                                auth.failure,
-                                initData.length,
-                                auth.authAgeSeconds,
-                            )
-                            call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Unauthorized"))
-                            finish()
-                            return@intercept
-                        }
-
-                        // Достаем пользователя из initData: id и язык
-                        val user = extractUser(initData)
-                        val userId = user?.first
-                        if (userId == null) {
-                            call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Invalid user data"))
-                            finish()
-                            return@intercept
-                        }
-
-                        // Сохраняем user_id в контекст запроса
-                        call.attributes.put(UserIdKey, userId)
-                        runCatching { onUserSeen(userId, user.second) }
-                        funnel?.onAppOpen(userId)
-                        call.attributes.put(
-                            LangKey,
-                            runCatching { resolveLanguage(userId, user.second) }.getOrElse { Lang.fromCode(user.second) },
-                        )
-
-                        // Слишком частые запросы: 429 и через сколько секунд повторить
-                        val strict = strictLimiter(call.request.local.method, call.request.path())
-                        val limiter = when {
-                            !generalLimiter.tryAcquire(userId) -> generalLimiter
-                            strict != null && !strict.tryAcquire(userId) -> strict
-                            else -> null
-                        }
-                        if (limiter != null) {
-                            val wait = limiter.retryAfterSeconds(userId)
-                            call.application.environment.log.warn(
-                                "Rate limit for user {} on {} {}",
-                                userId,
-                                call.request.local.method.value,
-                                call.request.path(),
-                            )
-                            call.response.header(HttpHeaders.RetryAfter, wait.toString())
-                            val message = if (call.attributes[LangKey] == Lang.RU) {
-                                "Слишком много запросов. Попробуй снова через $wait с."
-                            } else {
-                                "Too many requests. Try again in $wait s."
-                            }
-                            call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to message))
-                            finish()
-                            return@intercept
-                        }
+                // Пересланное письмо от Cloudflare Email Worker: тело - письмо целиком (MIME)
+                post(INBOUND_PATH) {
+                    val service = inbound
+                    val secret = inboundSecret
+                    if (service == null || secret.isNullOrEmpty()) {
+                        call.respond(HttpStatusCode.NotFound, mapOf("error" to "Not found"))
+                        return@post
                     }
-
-                    // Пересланное письмо от Cloudflare Email Worker: тело - письмо целиком (MIME)
-                    post("/inbound") {
-                        val service = inbound
-                        val secret = inboundSecret
-                        if (service == null || secret.isNullOrEmpty()) {
-                            call.respond(HttpStatusCode.NotFound, mapOf("error" to "Not found"))
-                            return@post
-                        }
-                        val given = call.request.headers["X-Inbound-Secret"].orEmpty()
-                        if (!java.security.MessageDigest.isEqual(given.toByteArray(), secret.toByteArray())) {
-                            call.application.environment.log.warn("Inbound email rejected: wrong secret")
-                            call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Unauthorized"))
-                            return@post
-                        }
-                        val declared = call.request.contentLength()
-                        if (declared != null && declared > InboundMailService.MAX_MESSAGE_BYTES) {
+                    val given = call.request.headers["X-Inbound-Secret"].orEmpty()
+                    if (!java.security.MessageDigest.isEqual(given.toByteArray(), secret.toByteArray())) {
+                        call.application.environment.log.warn("Inbound email rejected: wrong secret")
+                        call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Unauthorized"))
+                        return@post
+                    }
+                    val declared = call.request.contentLength()
+                    if (declared != null && declared > InboundMailService.MAX_MESSAGE_BYTES) {
+                        call.respond(HttpStatusCode.PayloadTooLarge, mapOf("error" to "Too large"))
+                        return@post
+                    }
+                    val recipient = call.request.headers["X-Inbound-To"].orEmpty()
+                    val raw = call.receive<ByteArray>()
+                    val result = service.receive(recipient, raw)
+                    when (result) {
+                        InboundResult.ACCEPTED, InboundResult.DUPLICATE, InboundResult.FILTERED ->
+                            call.respond(HttpStatusCode.Accepted, mapOf("status" to result.name.lowercase()))
+                        InboundResult.UNKNOWN_ADDRESS ->
+                            call.respond(HttpStatusCode.NotFound, mapOf("error" to "Unknown address"))
+                        InboundResult.TOO_LARGE ->
                             call.respond(HttpStatusCode.PayloadTooLarge, mapOf("error" to "Too large"))
-                            return@post
-                        }
-                        val recipient = call.request.headers["X-Inbound-To"].orEmpty()
-                        val raw = call.receive<ByteArray>()
-                        val result = service.receive(recipient, raw)
-                        when (result) {
-                            InboundResult.ACCEPTED, InboundResult.DUPLICATE, InboundResult.FILTERED ->
-                                call.respond(HttpStatusCode.Accepted, mapOf("status" to result.name.lowercase()))
-                            InboundResult.UNKNOWN_ADDRESS ->
-                                call.respond(HttpStatusCode.NotFound, mapOf("error" to "Unknown address"))
-                            InboundResult.TOO_LARGE ->
-                                call.respond(HttpStatusCode.PayloadTooLarge, mapOf("error" to "Too large"))
-                            // Битое письмо: повтор не поможет, принимаем и не показываем
-                            InboundResult.BAD_MESSAGE ->
-                                call.respond(HttpStatusCode.Accepted, mapOf("status" to "unreadable"))
-                        }
+                        // Битое письмо: повтор не поможет, принимаем и не показываем
+                        InboundResult.BAD_MESSAGE ->
+                            call.respond(HttpStatusCode.Accepted, mapOf("status" to "unreadable"))
                     }
+                }
 
+                // Сам файл вложения по подписанной ссылке (без данных Telegram: ее открывает Telegram)
+                get("$FILES_PATH/{token}") {
+                    val browser = mailBrowser ?: return@get call.respond(HttpStatusCode.NotFound)
+                    val ticket = call.parameters["token"]?.let(fileTokens::verify)
+                        ?: return@get call.respond(HttpStatusCode.Forbidden, "Link expired")
+                    val result = browser.files(ticket.ownerId, ticket.accountId, ticket.uidValidity, ticket.uid)
+                    val file = (result as? BrowseResult.Ok)?.value?.attachments?.getOrNull(ticket.index)
+                    if (file == null || !java.nio.file.Files.isRegularFile(file.tempFile)) {
+                        call.respond(HttpStatusCode.NotFound, "File not found")
+                        return@get
+                    }
+                    // Активное содержимое (HTML, SVG, скрипты) с нашего домена не открываем: только как файл
+                    val declared = file.contentType.substringBefore(';').trim().lowercase()
+                    val active = listOf("html", "xml", "svg", "javascript", "ecmascript").any(declared::contains)
+                    val type = if (active) {
+                        ContentType.Application.OctetStream
+                    } else {
+                        runCatching { ContentType.parse(declared) }.getOrDefault(ContentType.Application.OctetStream)
+                    }
+                    // ?inline=1 - просмотр в приложении: только картинки и PDF
+                    val pdf = declared == "application/pdf"
+                    val inline = call.request.queryParameters["inline"] == "1" &&
+                        !active && (declared.startsWith("image/") || pdf)
+                    call.response.header(HttpHeaders.ContentDisposition, contentDisposition(file.fileName, inline))
+                    call.response.header(HttpHeaders.CacheControl, "private, no-store")
+                    call.response.header("X-Content-Type-Options", "nosniff")
+                    // Встроенному просмотрщику PDF песочница мешает; остальное - без активного содержимого
+                    if (!(inline && pdf)) call.response.header("Content-Security-Policy", "default-src 'none'; img-src 'self'; sandbox")
+                    call.respond(io.ktor.server.http.content.LocalFileContent(file.tempFile.toFile(), type))
+                }
+
+                miniAppApi(botToken, this@ApiServer::prepareRequest) {
                     // Режим «Пересылка без пароля»: показывать ли его в приложении
                     get("/forwarding") {
                         val service = inbound
@@ -1066,37 +1067,6 @@ class ApiServer(
                         }
                     }
 
-                    // Сам файл вложения по подписанной ссылке (без данных Telegram: ее открывает Telegram)
-                    get("$FILES_ROUTE/{token}") {
-                        val browser = mailBrowser ?: return@get call.respond(HttpStatusCode.NotFound)
-                        val ticket = call.parameters["token"]?.let(fileTokens::verify)
-                            ?: return@get call.respond(HttpStatusCode.Forbidden, "Link expired")
-                        val result = browser.files(ticket.ownerId, ticket.accountId, ticket.uidValidity, ticket.uid)
-                        val file = (result as? BrowseResult.Ok)?.value?.attachments?.getOrNull(ticket.index)
-                        if (file == null || !java.nio.file.Files.isRegularFile(file.tempFile)) {
-                            call.respond(HttpStatusCode.NotFound, "File not found")
-                            return@get
-                        }
-                        // Активное содержимое (HTML, SVG, скрипты) с нашего домена не открываем: только как файл
-                        val declared = file.contentType.substringBefore(';').trim().lowercase()
-                        val active = listOf("html", "xml", "svg", "javascript", "ecmascript").any(declared::contains)
-                        val type = if (active) {
-                            ContentType.Application.OctetStream
-                        } else {
-                            runCatching { ContentType.parse(declared) }.getOrDefault(ContentType.Application.OctetStream)
-                        }
-                        // ?inline=1 - просмотр в приложении: только картинки и PDF
-                        val pdf = declared == "application/pdf"
-                        val inline = call.request.queryParameters["inline"] == "1" &&
-                            !active && (declared.startsWith("image/") || pdf)
-                        call.response.header(HttpHeaders.ContentDisposition, contentDisposition(file.fileName, inline))
-                        call.response.header(HttpHeaders.CacheControl, "private, no-store")
-                        call.response.header("X-Content-Type-Options", "nosniff")
-                        // Встроенному просмотрщику PDF песочница мешает; остальное - без активного содержимого
-                        if (!(inline && pdf)) call.response.header("Content-Security-Policy", "default-src 'none'; img-src 'self'; sandbox")
-                        call.respond(io.ktor.server.http.content.LocalFileContent(file.tempFile.toFile(), type))
-                    }
-
                     // Админ-панель: только админы из .env, остальным 403
                     route("/admin") {
                         suspend fun ApplicationCall.panel(): AdminPanelService? {
@@ -1369,8 +1339,7 @@ class ApiServer(
 
     private companion object {
         const val INBOUND_PATH = "/api/inbound"
-        const val FILES_ROUTE = "/files"
-        const val FILES_PATH = "/api$FILES_ROUTE"
+        const val FILES_PATH = "/api/files"
 
         // Лимиты запросов на пользователя
         const val GENERAL_LIMIT = 300 // в минуту: поиск и списки писем делают много запросов
@@ -1382,21 +1351,5 @@ class ApiServer(
 
         // Сколько последних писем видно в приложении на бесплатном тарифе
         const val FREE_BROWSE_LIMIT = 20
-    }
-
-    // id пользователя и его language_code из уже проверенного initData
-    private fun extractUser(initData: String): Pair<Long, String?>? {
-        return try {
-            val params = initData.split("&").associate { pair ->
-                val parts = pair.split("=", limit = 2)
-                parts[0] to URLDecoder.decode(parts.getOrElse(1) { "" }, "UTF-8")
-            }
-            val userJson = params["user"] ?: return null
-            val userElement = Json.parseToJsonElement(userJson).jsonObject
-            val id = userElement["id"]?.jsonPrimitive?.longOrNull ?: return null
-            id to userElement["language_code"]?.jsonPrimitive?.contentOrNull
-        } catch (e: Exception) {
-            null
-        }
     }
 }
