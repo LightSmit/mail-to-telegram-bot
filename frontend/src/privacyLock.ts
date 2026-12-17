@@ -14,13 +14,18 @@ type Bio = {
 };
 const app = WebApp as unknown as {
   BiometricManager?: Bio;
+  platform?: string;
+  DeviceStorage?: {
+    getItem(k: string, cb: (error: unknown, value?: string | null) => void): void;
+    setItem(k: string, v: string, cb: (error: unknown, saved?: boolean) => void): void;
+  };
   isVersionAtLeast?: (v: string) => boolean;
   onEvent?: (event: string, handler: () => void) => void;
   isActive?: boolean;
 };
 export const delays = [0, 1, 5, 15, 30];
-type Config = { minutes: number; digest: string };
-type State = { config: Config | null; locked: boolean; busy: boolean; ready: boolean;
+type Config = { minutes: number; digest: string; salt?: string; verifier?: string };
+type State = { checking: boolean; blocked: boolean; config: Config | null; locked: boolean; busy: boolean; ready: boolean;
   error: 'failed' | 'storage' | 'invalid' | null; pending: string; settings: boolean };
 
 // Идентификатор нужен только для выбора локальных настроек. API проверяет initData отдельно.
@@ -37,6 +42,9 @@ function read(): Config | null {
   if (!key) return null;
   let raw: string | null;
   try { raw = localStorage.getItem(key); } catch { storageOK = false; return null; }
+  return parseConfig(raw);
+}
+function parseConfig(raw: string | null): Config | null {
   if (raw === null) return null;
   try {
     const value = JSON.parse(raw);
@@ -45,7 +53,9 @@ function read(): Config | null {
   return { minutes: 0, digest: '' };
 }
 const config = read();
-let state: State = { config, locked: !!config, busy: false, ready: false, error: null, pending: '', settings: false };
+const device = key && app.platform === 'ios' && app.isVersionAtLeast?.('9.0') ? app.DeviceStorage : undefined;
+const deviceKey = key.replaceAll('.', '_');
+let state: State = { checking: !!device, blocked: !storageOK && !!initData, config, locked: !!config, busy: false, ready: false, error: null, pending: '', settings: false };
 const listeners = new Set<() => void>();
 export function subscribe(fn: () => void) {
   listeners.add(fn);
@@ -61,12 +71,50 @@ export function deviceType() { return bio?.biometricType; }
 let epoch = 0;
 let watchdog: ReturnType<typeof setTimeout> | undefined;
 function cancel() { epoch++; clearTimeout(watchdog); }
-function save(next: Config | null) {
-  if (!storageOK) throw Error();
+function request<T>(run: (done: (value: T) => void, fail: () => void) => void) {
+  return new Promise<T>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error()), 6000);
+    run(v => { clearTimeout(timeout); resolve(v); }, () => { clearTimeout(timeout); reject(Error()); });
+  });
+}
+function persist(next: Config | null) {
+  const store = device;
+  if (!store) return Promise.resolve();
+  return request<void>((done, fail) => store.setItem(deviceKey, JSON.stringify(next),
+    (err, ok) => err || !ok ? fail() : done()));
+}
+function mirror(next: Config | null) {
   if (next) localStorage.setItem(key, JSON.stringify(next));
   else localStorage.removeItem(key);
-  update({ config: next, locked: false, pending: '', error: null });
 }
+async function loadDevice() {
+  const store = device;
+  if (!store) return;
+  try {
+    const raw = await request<string | null>((done, fail) => store.getItem(deviceKey,
+      (err, value) => err ? fail() : done(value ?? null)));
+    const next = raw === null || raw === '' ? read() : raw === 'null' ? null : parseConfig(raw);
+    if (!storageOK) throw Error();
+    if (!raw && next) await persist(next);
+    mirror(next);
+    update({ checking: false, config: next, locked: !!next });
+  } catch { update({ checking: false, blocked: true }); }
+}
+async function save(next: Config | null) {
+  if (!storageOK) throw Error();
+  const ticket = epoch;
+  await persist(next);
+  mirror(next);
+  update({ config: next, locked: !!next && (ticket !== epoch || hiddenAt !== null), pending: '', error: null });
+}
+async function verifyPassword(password: string, salt: string) {
+  const enc = new TextEncoder();
+  const material = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256',
+    salt: enc.encode(salt), iterations: 600000 }, material, 256);
+  return hex(new Uint8Array(bits));
+}
+let passwordData: Pick<Config, 'salt' | 'verifier'> | undefined;
 function hex(bytes: Uint8Array) {
   return Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 }
@@ -77,10 +125,10 @@ function promptBio(run: (done: (ok: boolean) => void) => void) {
   return new Promise<boolean>(resolve => run(resolve));
 }
 let hiddenAt: number | null = null;
-export async function action(kind: 'enable' | 'confirm' | 'disable' | 'unlock' | 'recover', reason: string, code = '') {
+export async function action(kind: 'password' | 'enable' | 'confirm' | 'disable' | 'unlock' | 'recover', reason: string, code = '') {
   if (state.busy || hiddenAt !== null) return;
   if (state.locked && kind !== 'unlock' && kind !== 'recover') return;
-  if (kind === 'enable' && state.config) return;
+  if ((kind === 'enable' || kind === 'password') && state.config) return;
   cancel();
   const ticket = epoch;
   update({ busy: true, error: null });
@@ -93,15 +141,33 @@ export async function action(kind: 'enable' | 'confirm' | 'disable' | 'unlock' |
       const hash = await digest(code.replace(/[\s-]/g, '').toLowerCase());
       if (ticket !== epoch) return;
       if (hash !== state.config?.digest) { update({ error: 'invalid' }); return; }
-      save(null);
+      await save(null);
       return;
     }
     if (kind === 'confirm') {
       if (!state.pending || state.config) return;
       const hash = await digest(state.pending);
-      if (ticket === epoch) save({ digest: hash, minutes: 0 });
+      if (ticket === epoch) await save({ digest: hash, minutes: 0, ...passwordData });
       return;
     }
+    if (kind === 'password') {
+      if (code.length < 10) throw Error();
+      const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+      const verifier = await verifyPassword(code, salt);
+      if (ticket !== epoch) return;
+      passwordData = { salt, verifier };
+      update({ pending: hex(crypto.getRandomValues(new Uint8Array(16))) });
+      return;
+    }
+    if (state.config?.salt) {
+      const hash = await verifyPassword(code, state.config.salt);
+      if (ticket !== epoch) return;
+      if (hash !== state.config?.verifier) { update({ error: 'failed' }); return; }
+      if (kind === 'disable') await save(null);
+      else update({ locked: false });
+      return;
+    }
+    passwordData = undefined;
     const manager = bio;
     if (!manager?.isBiometricAvailable || !state.ready) throw Error();
     if (!manager.isAccessGranted) {
@@ -115,7 +181,7 @@ export async function action(kind: 'enable' | 'confirm' | 'disable' | 'unlock' |
     if (!ok) throw Error();
     if (kind === 'enable') {
       update({ pending: hex(crypto.getRandomValues(new Uint8Array(16))) });
-    } else if (kind === 'disable') save(null);
+    } else if (kind === 'disable') await save(null);
     else update({ locked: false });
   } catch {
     if (ticket === epoch) update({ error: kind === 'confirm' || kind === 'disable' ? 'storage' : 'failed' });
@@ -128,9 +194,12 @@ export function discard() {
   cancel();
   update({ pending: '', error: null, busy: false });
 }
-export function setDelay(minutes: number) {
+export async function setDelay(minutes: number) {
   if (state.config && !state.locked && !state.busy && delays.includes(minutes)) {
-    try { save({ ...state.config, minutes }); } catch { update({ error: 'storage' }); }
+    const next = { ...state.config, minutes };
+    update({ busy: true });
+    try { await save(next); } catch { update({ error: 'storage' }); }
+    finally { update({ busy: false }); }
   }
 }
 export function lock() {
@@ -183,6 +252,7 @@ export function startPrivacy() {
   window.addEventListener('pageshow', () => { away = false; visibility(); });
   window.addEventListener('storage', event => {
     if (event.key !== key && event.key !== null) return;
+    if (device) { cancel(); update({ checking: true, busy: false, pending: '' }); void loadDevice(); return; }
     cancel();
     const next = read();
     update({ config: next, locked: !!next, busy: false, pending: '', error: null });
@@ -190,5 +260,6 @@ export function startPrivacy() {
   app.onEvent?.('deactivated', () => { inactive = true; visibility(); });
   app.onEvent?.('activated', () => { inactive = false; visibility(); init(); });
   visibility();
+  void loadDevice();
   init();
 }

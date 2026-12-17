@@ -14,9 +14,26 @@ const message = {
 const settingsLabel = ru ? 'Разрешить доступ в Telegram' : 'Manage access in Telegram';
 function usePrivacy() { return useSyncExternalStore(subscribe, snapshot); }
 
+function Password({ setup, submit, busy }: { setup: boolean; submit: (value: string) => void; busy: boolean }) {
+  const [value, setValue] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const label = setup ? (ru ? 'Пароль от 10 символов' : 'Password, 10+ characters') : (ru ? 'Пароль' : 'Password');
+  return <form className="privacy-code" style={{ display: 'grid', gap: 10, width: '100%' }}
+    onSubmit={e => { e.preventDefault(); if (!busy) submit(value); }}>
+    <input required type="password" autoComplete="off" maxLength={128} placeholder={label} aria-label={label}
+      value={value} onChange={e => setValue(e.target.value)} />
+    {setup && <input required type="password" autoComplete="off" maxLength={128}
+      placeholder={ru ? 'Повторите пароль' : 'Repeat password'} value={repeat} onChange={e => setRepeat(e.target.value)} />}
+    <button className="primary big" disabled={busy || !value || (setup && (value.length < 10 || value !== repeat))}>
+      {setup ? (ru ? 'Создать пароль' : 'Create password') : (ru ? 'Подтвердить' : 'Confirm')}
+    </button>
+  </form>;
+}
+
 export function PrivacySettings() {
   const { config, busy, pending, ready, error, settings } = usePrivacy();
   useEffect(() => () => discard(), []);
+  const [changing, setChanging] = useState(false);
   const type = deviceType();
   const label = type === 'face' ? (ru ? 'Вход по лицу' : 'Face recognition')
     : type === 'finger' ? (ru ? 'Вход по отпечатку' : 'Fingerprint')
@@ -25,14 +42,20 @@ export function PrivacySettings() {
     <Group title={ru ? 'Конфиденциальность' : 'Privacy'}
       footer={ru ? 'Блокировка действует в этом браузере Telegram. Сообщения в чате остаются видимыми.'
         : 'Locks this Telegram browser only. Chat messages remain visible.'}>
-      <SwitchRow title={label} checked={!!config} disabled={busy || !ready || !!pending}
+      {!config?.salt && (ready || config) ? <SwitchRow title={label} checked={!!config} disabled={busy || !ready || !!pending}
         subtitle={!ready ? (ru ? 'Недоступно в этом клиенте или на устройстве' : 'Unavailable on this client or device') : undefined}
-        onChange={enabled => void action(enabled ? 'enable' : 'disable', reason)} />
+        onChange={enabled => void action(enabled ? 'enable' : 'disable', reason)} /> : <>
+        <Row accent title={config ? (ru ? 'Отключить пароль' : 'Disable password') : (ru ? 'Вход по паролю' : 'Password lock')}
+          subtitle={ru ? 'Локальная защита на этом устройстве' : 'Local protection on this device'}
+          onClick={busy || pending ? undefined : () => setChanging(!changing)} />
+        {changing && !pending && <Password key={String(!!config)} setup={!config} busy={busy}
+          submit={value => { setChanging(false); void action(config ? 'disable' : 'password', reason, value); }} />}
+      </>}
       {settings && <Row title={settingsLabel} accent onClick={permissions} />}
       {pending && <>
         <Row title={ru ? 'Сохраните код в менеджере паролей' : 'Save this code in your password manager'}
-          subtitle={ru ? 'Код позволит отключить блокировку, если биометрия перестанет работать. Показываем его один раз.'
-            : 'This code disables the lock if biometrics stop working. It is shown only once.'} />
+          subtitle={ru ? 'Код позволит отключить блокировку, если вы потеряете доступ. Показываем его один раз.'
+            : 'This code disables the lock if you lose access. It is shown only once.'} />
         <div className="privacy-code"><code>{pending.match(/.{4}/g)?.join('-')}</code></div>
         <Row accent title={ru ? 'Код сохранён, включить блокировку' : 'Code saved, enable lock'}
           onClick={busy ? undefined : () => void action('confirm', reason)} />
@@ -53,7 +76,7 @@ export function PrivacySettings() {
 }
 
 function Locked() {
-  const { ready, busy, error, settings } = usePrivacy();
+  const { ready, busy, error, settings, config } = usePrivacy();
   const [reset, setReset] = useState(false);
   const [code, setCode] = useState('');
   return (
@@ -70,7 +93,7 @@ function Locked() {
           <button className="primary big" disabled={busy || !code} onClick={() => void action('recover', reason, code)}>
             {ru ? 'Отключить блокировку' : 'Disable lock'}
           </button>
-        </> : <>
+        </> : config?.salt ? <Password setup={false} busy={busy} submit={v => void action('unlock', reason, v)} /> : <>
           <button className="primary big" disabled={busy || !ready} onClick={() => void action('unlock', reason)}>
             {busy ? '…' : (ru ? 'Разблокировать' : 'Unlock')}
           </button>
@@ -86,6 +109,11 @@ function Locked() {
 }
 
 export function PrivacyGate({ children }: { children: ReactNode }) {
-  const { locked } = usePrivacy();
+  const { locked, checking, blocked } = usePrivacy();
+  if (checking) return <main className="privacy-gate">…</main>;
+  if (blocked) return <main className="privacy-gate"><section>
+    <p>{ru ? 'Не удалось прочитать настройки защиты.' : 'Cannot read privacy settings.'}</p>
+    <button className="primary big" onClick={() => window.location.reload()}>{ru ? 'Повторить' : 'Retry'}</button>
+  </section></main>;
   return locked ? <Locked /> : children;
 }
