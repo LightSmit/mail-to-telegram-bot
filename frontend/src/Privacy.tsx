@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { lang, t } from './i18n'
 import { Group, Row, SwitchRow } from './ui'
 import { action, delays, deviceType, discard, lock, permissions, setDelay, snapshot, subscribe, validSecret, type Mode } from './privacyLock'
+import { AccountGate, AccountSettings } from './AccountGate'
 import './privacy.css'
 
 const ru = lang === 'ru';
@@ -104,7 +105,7 @@ function Replacement() {
 
 export function PrivacySettings() {
   const { config } = usePrivacy();
-  return <SettingsPanel key={config?.digest ?? 'off'} />;
+  return <><SettingsPanel key={config?.digest ?? 'off'} /><AccountSettings /></>;
 }
 
 function SettingsPanel() {
@@ -192,5 +193,5 @@ export function PrivacyGate({ children }: { children: ReactNode }) {
     <p>{ru ? 'Не удалось прочитать настройки защиты.' : 'Cannot read privacy settings.'}</p>
     <button className="primary big" onClick={() => window.location.reload()}>{ru ? 'Повторить' : 'Retry'}</button>
   </section></main>;
-  return locked ? <Locked /> : children;
+  return locked ? <Locked /> : <AccountGate>{children}</AccountGate>;
 }

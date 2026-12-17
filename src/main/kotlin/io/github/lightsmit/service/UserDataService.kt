@@ -34,6 +34,7 @@ class UserDataService(
         subscriptions?.forgetUnlessActive(userId)
         funnel?.forget(userId)
         starred?.deleteOwner(userId)
+        io.github.lightsmit.api.accountGate.run(userId, "", io.github.lightsmit.api.GateInput("forget"))
         logger.info("All data of user {} deleted ({} mailboxes)", userId, mailboxes)
         return mailboxes
     }

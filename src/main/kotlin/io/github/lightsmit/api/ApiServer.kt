@@ -457,6 +457,14 @@ class ApiServer(
             return
         }
 
+        val path = call.request.path()
+        if (path != "/api/account-lock" && path != "/api/privacy/local-lock") {
+            val result = accountGate.run(userId, call.request.headers[SESSION_HEADER].orEmpty(), GateInput("status"))
+            if (result.status == "locked") {
+                call.respond(HttpStatusCode(423, "Locked"), mapOf("error" to "Account locked"))
+                return
+            }
+        }
         call.attributes.put(UserIdKey, userId)
         try {
             onUserSeen(userId, user.languageCode)
@@ -485,6 +493,7 @@ class ApiServer(
                 }
                 allowHeader(HttpHeaders.ContentType)
                 allowHeader(INIT_DATA_HEADER)
+                allowHeader(SESSION_HEADER)
                 allowMethod(HttpMethod.Options)
                 allowMethod(HttpMethod.Get)
                 allowMethod(HttpMethod.Post)
@@ -600,6 +609,7 @@ class ApiServer(
                 }
 
                 miniAppApi(botToken, this@ApiServer::prepareRequest) {
+                    accountGateRoutes { it.attributes[UserIdKey] }
                     localLockRoutes(LocalLock(io.github.lightsmit.config.Environment.require("ENCRYPTION_KEY"))) {
                         it.attributes[UserIdKey]
                     }

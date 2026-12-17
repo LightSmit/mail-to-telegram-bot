@@ -23,19 +23,25 @@ export function absoluteServerUrl(path: string): string {
 export type Request = (path: string, method?: Method, body?: unknown, timeoutMs?: number) => Promise<Response>;
 
 /** Запрос к API бота с данными входа Telegram и таймаутом. */
+let session = '';
+export function stateToken() { return !!session; }
+export function setSession(value: string) { session = value; }
 export const request: Request = async (path, method = 'GET', body, timeoutMs = REQUEST_TIMEOUT_MS) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(`${API_URL}${path}`, {
+    const response = await fetch(`${API_URL}${path}`, {
       method,
       signal: controller.signal,
       headers: {
+        ...(session ? { 'X-Mail-Session': session } : {}),
         'Content-Type': 'application/json',
         'X-Telegram-Init-Data': initData,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    if (response.status === 423) window.dispatchEvent(new Event('mail-session-expired'));
+    return response;
   } finally {
     clearTimeout(timer);
   }
