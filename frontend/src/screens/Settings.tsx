@@ -1,3 +1,4 @@
+import { PrivacySettings } from '../Privacy'
 import { useEffect, useState } from 'react'
 import { lang, rememberLang, t, type Lang } from '../i18n'
 import type { NotificationSettings } from '../NotificationsSection'
@@ -68,6 +69,8 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
   return (
     <div className="screen">
       <ScreenHeader large title={t.tabSettings} />
+
+      <PrivacySettings />
 
       {settings && (
         <>

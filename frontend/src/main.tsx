@@ -4,6 +4,8 @@ import WebApp from './twa'
 import App from './App.tsx'
 import { telegramScriptLoaded } from './telegram'
 import { lang } from './i18n'
+import { PrivacyGate } from './Privacy'
+import { startPrivacy } from './privacyLock'
 import './index.css'
 
 document.documentElement.lang = lang;
@@ -32,8 +34,10 @@ if (telegramScriptLoaded) {
   WebApp.onEvent('themeChanged', applyScheme);
 }
 
+startPrivacy();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <PrivacyGate><App /></PrivacyGate>
   </StrictMode>,
 )
