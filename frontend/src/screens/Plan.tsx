@@ -224,8 +224,8 @@ export function PlanScreen({ info, referral, createInvoice, onPaid, startTrial, 
               </span>
             </div>
             <div className="offer-buttons">
-              <button type="button" className="primary" onClick={share}>{t.referralShare}</button>
-              <button type="button" className="tinted" onClick={copyLink}>{copied ? t.referralCopied : t.referralCopy}</button>
+              <button type="button" className="primary" onClick={share}><Icon name="share" size={18} />{t.referralShare}</button>
+              <button type="button" className="tinted" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={18} />{copied ? t.referralCopied : t.referralCopy}</button>
             </div>
           </div>
           <p className="group-footer">

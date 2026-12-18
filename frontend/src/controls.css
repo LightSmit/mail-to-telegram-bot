@@ -67,9 +67,27 @@
 .switch { box-shadow: var(--edge); }
 .switch[aria-checked='true'] { background: #26b85c; }
 .switch-knob { box-shadow: 0 2px 6px #00112f40, inset 0 -1px 2px #c9d8e94d; }
-.tabbar {
-  bottom: calc(9px + env(safe-area-inset-bottom, 0px));
-  margin: auto;
+/* Give the dock its own row so list items never pass under it. */
+.tab-layout {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100vh;
+  height: min(100dvh, var(--tg-viewport-height, 100dvh));
+  padding-bottom: calc(9px + env(safe-area-inset-bottom, 0px));
+  row-gap: 8px;
+}
+.tab-layout > .app.with-tabs {
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  padding-bottom: 14px;
+  scroll-padding-block: 12px;
+}
+.tab-layout > .tabbar {
+  position: relative;
+  inset: auto;
+  margin: 0 auto;
   width: min(94%, 490px);
   padding: 5px;
   border: 0;
@@ -126,4 +144,24 @@
 }
 @media (prefers-reduced-motion: reduce) {
   button::after, [role="button"]::after, a::after { transition: none; }
+}
+
+/* Letter details */
+.message-meta {
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 10px;
+  border-radius: 18px;
+  border: 1px solid var(--separator);
+}
+.message-meta dt { font-size: 13px; padding-top: 1px; }
+.message-meta .contact-name { display: block; font-weight: 600; }
+.message-meta .contact-address { display: block; color: var(--glass-ink); user-select: text; }
+.message-actions > .secondary { min-width: 0; overflow-wrap: anywhere; }
+.message-view-mode { align-self: stretch; }
+.message-view-mode button { white-space: normal; min-width: 0; padding: 6px 8px; }
+.message-view-mode button:first-child { flex-grow: 1.65; }
+.referral-card .offer-buttons button { min-width: 0; padding-inline: 8px; gap: 5px; overflow-wrap: anywhere; }
+.referral-card .offer-buttons svg { flex: none; }
+@media (max-width: 380px) {
+  .referral-card .offer-buttons { grid-template-columns: 1fr; }
 }

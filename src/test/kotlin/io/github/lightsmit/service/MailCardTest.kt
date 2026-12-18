@@ -19,7 +19,8 @@ class MailCardTest {
         code: String? = null,
         t: Texts = RuTexts,
         mailbox: String = "Работа",
-    ) = mailCard(t, mailbox, "me@example.org", "Alex <alex@example.org>", title, "18.12.2026, 14:30", files, vip, code)
+        sender: String = "Alex <alex@example.org>",
+    ) = mailCard(t, mailbox, "me@example.org", sender, title, "18.12.2026, 14:30", files, vip, code)
 
     @Test fun formattingUsesUtf16WithoutHtmlParsing() {
         val subject = "📦 A & B <b>текст</b>"
@@ -43,11 +44,29 @@ class MailCardTest {
 
     @Test fun englishAndDuplicateAddress() {
         val text = card(" ", 1, t = EnTexts, mailbox = "me@example.org").text
-        assertTrue(text.contains(EnTexts.noSubject))
+        assertTrue(text.startsWith("✉️  Alex\n"))
         assertTrue(text.contains("1 file"))
-        assertTrue(text.contains("Alex <alex@example.org>"))
+        assertTrue(text.contains("From  alex@example.org"))
         assertEquals(text.indexOf("me@example.org"), text.lastIndexOf("me@example.org"))
         assertTrue(text.contains("me@example.org"))
+    }
+
+    @Test fun quotedSenderKeepsVisibleAddress() {
+        val sender = "\"Анна\" <anna@example.org>"
+        assertTrue(card(sender = sender).text.contains("От  Анна  ·  anna@example.org"))
+        val text = card(RuTexts.noSubject, sender = sender).text
+        assertTrue(text.startsWith("✉️  Анна\n"))
+        assertTrue(text.contains("От  anna@example.org"))
+    }
+
+    @Test fun plainAndMultipleAddressesArePreserved() {
+        val multiple = "Alex <a@example.org>, Joe <j@example.org>"
+        assertTrue(card(sender = multiple).text.contains(multiple))
+        val plain = card("", sender = "a@example.org").text
+        assertTrue(plain.contains(RuTexts.noSubject))
+        assertTrue(plain.contains("a@example.org"))
+        val ambiguous = "support@example.org <other@example.org>"
+        assertTrue(card(sender = ambiguous).text.contains(ambiguous))
     }
 
     @Test fun boundedHeadersAndLineBreaks() {

@@ -17,6 +17,15 @@ private fun String.header(limit: Int): String {
     return value.substring(0, end).trimEnd() + "…"
 }
 
+private val namedAddress = Regex("""([^<>@]+)<([^<>\s@,;]+@[^<>\s@,;]+)>""")
+
+private fun splitSender(sender: String): Pair<String, String>? {
+    val match = namedAddress.matchEntire(sender) ?: return null
+    val name = match.groupValues[1].trim().removeSurrounding("\"")
+    if (name.isBlank() || '"' in name) return null
+    return name to match.groupValues[2]
+}
+
 internal fun mailCard(
     t: Texts,
     mailbox: String,
@@ -39,10 +48,19 @@ internal fun mailCard(
                 put("length", value.length)
             })
         }
+        val rawSender = sender.header(800).ifBlank { t.unknownSender }
+        val contact = splitSender(rawSender)
+        val title = subject.header(700).ifBlank { t.noSubject }
+        val nameAsTitle = contact?.first?.takeIf { title == t.noSubject }
+        val from = when {
+            contact == null -> rawSender
+            nameAsTitle != null -> contact.second
+            else -> "${contact.first}  ·  ${contact.second}"
+        }
         text.append(if (vip) "⭐  " else "✉️  ")
-        styled("bold", subject.header(700).ifBlank { t.noSubject })
+        styled("bold", nameAsTitle ?: title)
         text.append("\n\n")
-        text.append(t.labelFrom).append("  ").appendLine(sender.header(800).ifBlank { t.unknownSender })
+        text.append(t.labelFrom).append("  ").appendLine(from)
         val name = mailbox.header(160)
         val address = recipient.header(400)
         text.append(t.labelTo).append("  ")

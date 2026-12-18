@@ -90,6 +90,7 @@ function App() {
   // Новый экран - с начала страницы
   useEffect(() => {
     window.scrollTo(0, 0);
+    mainRef.current?.scrollTo(0, 0);
   }, [stack.length, tab]);
 
   // Системная кнопка «Назад» Telegram; письма управляют ею сами
@@ -514,7 +515,7 @@ function App() {
   const showTabs = !top && !onboarding;
 
   return (
-    <>
+    <div className={showTabs ? 'tab-layout' : undefined}>
       {sky && <Sky />}
       <main ref={mainRef} className={showTabs ? 'app with-tabs' : 'app'}>
         {top ? <div key={stack.length} className="screen-enter">{renderRoute(top)}</div> : <div key={tab} className="screen-fade">{renderTab()}</div>}
@@ -538,7 +539,7 @@ function App() {
           ))}
         </nav>
       )}
-    </>
+    </div>
   );
 }
 

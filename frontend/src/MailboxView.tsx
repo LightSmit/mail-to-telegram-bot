@@ -147,6 +147,20 @@ export function StarButton({ starred, onClick, disabled }: { starred: boolean; o
 const displaySubject = (subject: string) => (!subject || subject === '(no subject)' ? t.noSubject : subject);
 const displaySender = (from: string) => (!from || from === '(sender unknown)' ? t.unknownSender : from);
 
+// Only format a single, unambiguous display name and address. Preserve lists verbatim.
+function ContactLine({ value }: { value: string }) {
+  const match = /^([^<>@]+)<([^<>\s@,;]+@[^<>\s@,;]+)>$/u.exec(value.trim())
+  if (!match) return <>{value}</>
+  const name = match[1].trim().replace(/^"([^"]+)"$/u, '$1')
+  if (!name || name.includes('"')) return <>{value}</>
+  return (
+    <>
+      <bdi className="contact-name">{name}</bdi>
+      <bdi className="contact-address">{match[2]}</bdi>
+    </>
+  )
+}
+
 function formatFullDate(millis?: number | null): string {
   if (!millis) return '';
   return new Date(millis).toLocaleString(t.locale, {
@@ -645,9 +659,9 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
             <StarButton starred={message.starred === true} disabled={busy} onClick={toggleStar} />
           </div>
           <dl className="message-meta">
-            <dt>{t.metaFrom}</dt><dd>{displaySender(message.from)}</dd>
-            <dt>{t.metaTo}</dt><dd>{message.to || '—'}</dd>
-            {message.cc && (<><dt>{t.metaCc}</dt><dd>{message.cc}</dd></>)}
+            <dt>{t.metaFrom}</dt><dd><ContactLine value={displaySender(message.from)} /></dd>
+            <dt>{t.metaTo}</dt><dd><ContactLine value={message.to || '—'} /></dd>
+            {message.cc && (<><dt>{t.metaCc}</dt><dd><ContactLine value={message.cc} /></dd></>)}
             <dt>{t.metaDate}</dt><dd>{formatFullDate(message.date)}</dd>
           </dl>
 
@@ -701,6 +715,7 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
           <div className="message-actions">
             {folder === 'inbox' && !forward && (
               <button type="button" className="secondary" disabled={busy} onClick={() => markRead(!message.seen)}>
+                <Icon name={message.seen ? 'mail' : 'check'} size={17} />
                 {message.seen ? t.markUnread : t.markRead}
               </button>
             )}
