@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
-import { linkifyMail, mailParts, openMailLink } from './mailLinks'
+import WebApp from './twa'
+import { MailLinkPanel } from './MailLinkPanel'
+import { linkifyMail, mailParts, mailTarget, mailTargets, openMailLink, type MailTarget } from './mailLinks'
 
 export function MailText({ text }: { text: string }) {
   return (
@@ -22,14 +24,24 @@ export function MailText({ text }: { text: string }) {
   );
 }
 
-function followLink(event: MouseEvent) {
+function followLink(event: MouseEvent, show: (items: MailTarget[]) => void) {
   // У элементов iframe свой конструктор Element.
   const target = event.target as Node | null;
   const element = target?.nodeType === 1 ? target as Element : target?.parentElement;
-  const link = element?.closest('a[href]');
+  const link = element?.closest('a');
   if (!link) return;
   event.preventDefault();
-  openMailLink(link.getAttribute('href') ?? '');
+  const item = mailTarget(link);
+  // On iOS, let the user open the address with a gesture in the main document.
+  if (!item.url || WebApp.platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+    show([item]);
+    return;
+  }
+  try {
+    openMailLink(item.url.href);
+  } catch {
+    show([item]);
+  }
 }
 
 // Only remove empty opening lines in simple mail. Never rewrite a link or a formatted block.
@@ -73,6 +85,8 @@ const REMOTE_IMAGES = /(<img[^>]+src\s*=\s*["']?https?:|url\(\s*["']?https?:|bac
  */
 export function MailHtml({ html }: { html: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const [links, setLinks] = useState<{ html: string; items: MailTarget[] } | null>(null);
+  const [hasLinks, setHasLinks] = useState(false);
   const [images, setImages] = useState(false);
   const [height, setHeight] = useState(200);
   const hasRemote = REMOTE_IMAGES.test(html);
@@ -89,7 +103,7 @@ html,body{margin:0;padding:0;background:#fff;color:#1b1f24;}
 body{padding:12px;font:15px/1.45 -apple-system,Roboto,'Segoe UI',sans-serif;overflow-wrap:anywhere;}
 img{max-width:100%;height:auto;}
 a{color:#1a73e8;}
-a[href]{cursor:pointer;}
+a{cursor:pointer;}
 ${adapt ? `body > :first-child { margin-block-start: 0; }
 @media (prefers-color-scheme: dark) {
   html,body { background:#152030; color:#f5f7fa; }
@@ -105,6 +119,8 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
     let linked = false;
     let observer: ResizeObserver | undefined;
 
+    const onLink = (event: MouseEvent) => followLink(event, items => setLinks({ html, items }));
+
     const fit = () => {
       const document = element.contentDocument;
       if (!document?.body) return;
@@ -118,7 +134,7 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
     };
 
     const detach = () => {
-      current?.removeEventListener('click', followLink, { capture: true });
+      current?.removeEventListener('click', onLink, { capture: true });
       current?.removeEventListener('load', fit, { capture: true });
       observer?.disconnect();
       current = undefined;
@@ -131,7 +147,7 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
         detach();
         current = next;
         linked = false;
-        next.addEventListener('click', followLink, { capture: true });
+        next.addEventListener('click', onLink, { capture: true });
         next.addEventListener('load', fit, { capture: true });
         if (typeof ResizeObserver !== 'undefined') {
           observer = new ResizeObserver(fit);
@@ -141,6 +157,7 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
       if (!linked && next.readyState !== 'loading') {
         if (adapt) trimOpening(next.body);
         linkifyMail(next);
+        setHasLinks(!!next.body.querySelector('a'));
         linked = true;
       }
       fit();
@@ -156,15 +173,27 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
       window.removeEventListener('resize', fit);
       detach();
     };
-  }, [doc, adapt]);
+  }, [doc, adapt, html]);
 
   return (
     <div className="mail-html">
-      {hasRemote && !images && (
-        <button type="button" className="link-button mail-html-images" onClick={() => setImages(true)}>
-          {t.showImages}
-        </button>
+      {((hasRemote && !images) || hasLinks) && (
+        <div className="mail-url-tools">
+          {hasRemote && !images && (
+            <button type="button" className="link-button" onClick={() => setImages(true)}>
+              {t.showImages}
+            </button>
+          )}
+          {hasLinks && (
+            <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => {
+              const current = frame.current?.contentDocument;
+              const items = current ? mailTargets(current) : [];
+              setLinks({ html, items: items.length ? items : [{ label: '', url: null }] });
+            }}>{t.mailUrls}</button>
+          )}
+        </div>
       )}
+      {links?.html === html && <MailLinkPanel items={links.items} dismiss={() => setLinks(null)} />}
       <iframe
         ref={frame}
         title={t.emailContent}

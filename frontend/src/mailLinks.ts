@@ -85,3 +85,26 @@ export function linkifyMail(doc: Document) {
     node.replaceWith(fragment);
   }
 }
+
+export type MailTarget = { label: string; url: URL | null };
+
+export function mailTarget(link: Element): MailTarget {
+  const label = link.textContent?.trim() || link.querySelector('img')?.getAttribute('alt') || '';
+  const url = destination(link.getAttribute('href') ?? '');
+  const text = label.replace(/\s+/g, ' ').trim();
+  return { label: text === url?.href ? '' : text.slice(0, 100), url };
+}
+
+export function mailTargets(doc: Document): MailTarget[] {
+  const seen = new Set<string>();
+  const items: MailTarget[] = [];
+  for (const anchor of Array.from(doc.querySelectorAll('a'))) {
+    const item = mailTarget(anchor);
+    if (!item.url && !item.label) continue;
+    const key = item.url?.href || 'missing:' + item.label;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(item);
+  }
+  return items;
+}
