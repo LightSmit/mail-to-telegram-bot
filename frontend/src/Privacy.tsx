@@ -3,6 +3,8 @@ import { lang, t } from './i18n'
 import { Group, Row, SwitchRow } from './ui'
 import { action, delays, deviceType, discard, lock, permissions, setDelay, snapshot, subscribe, validSecret, type Mode } from './privacyLock'
 import { AccountGate, AccountSettings } from './AccountGate'
+import { ChoiceMenu } from './ChoiceMenu'
+import { PinEntry } from './PinEntry'
 import { LockArt } from './LockArt'
 import './privacy.css'
 
@@ -31,7 +33,7 @@ const labels = {
 };
 
 function Password({ purpose }: { purpose: 'password' | 'unlock' | 'change' | 'disable' }) {
-  const { busy, config } = usePrivacy();
+  const { busy, config, error } = usePrivacy();
   const setup = purpose === 'password';
   const [choice, setChoice] = useState<Mode>('pin6');
   const mode = setup ? choice : config?.mode;
@@ -43,18 +45,19 @@ function Password({ purpose }: { purpose: 'password' | 'unlock' | 'change' | 'di
   const props = { type: 'password', autoComplete: 'off', disabled: busy,
     inputMode: pin ? 'numeric' as const : 'text' as const, maxLength: mode ? 32 : 128 };
   const again = ru ? 'Повторите ввод' : 'Repeat to confirm';
+  if (purpose === 'unlock' && (mode === 'pin4' || mode === 'pin6')) {
+    return <PinEntry key={mode} mode={mode} busy={busy} failed={error === 'failed'} label={label} reason={reason} />;
+  }
   return <form className="lock-form" onSubmit={e => {
     e.preventDefault();
     if (busy || !valid || (setup && value !== repeat)) return;
     void action(purpose, reason, value, choice);
     setValue(''); setRepeat('');
   }}>
-    {setup && <select aria-label={ru ? 'Способ входа' : 'Unlock method'} value={choice} disabled={busy}
-      onChange={e => { setChoice(e.target.value as Mode); setValue(''); setRepeat(''); }}>
-      <option value="pin6">{labels.pin6}</option>
-      <option value="pin4">{labels.pin4}</option>
-      <option value="password">{labels.password}</option>
-    </select>}
+    {setup && <ChoiceMenu<Mode> label={ru ? 'Способ входа' : 'Unlock method'} value={choice} disabled={busy}
+      onChange={next => { setChoice(next); setValue(''); setRepeat(''); }}
+      options={[{ value: 'pin6', label: labels.pin6 }, { value: 'pin4', label: labels.pin4 },
+        { value: 'password', label: labels.password }]} />}
     {setup && <small>{ru ? 'Для проверки нужен интернет. Не используйте пароль от почты.' : 'Requires internet. Do not reuse your email password.'}</small>}
     <input {...props} required placeholder={label} aria-label={label} value={value}
       onChange={e => setValue(e.target.value)} />
@@ -118,7 +121,7 @@ function SettingsPanel() {
     : type === 'finger' ? (ru ? 'Вход по отпечатку' : 'Fingerprint')
     : (ru ? 'Вход по биометрии' : 'Biometric unlock');
   return (
-    <Group title={ru ? 'Конфиденциальность' : 'Privacy'}
+    <Group icon="lock" title={ru ? 'Конфиденциальность' : 'Privacy'}
       footer={ru ? 'Блокировка действует в этом браузере Telegram. Сообщения в чате остаются видимыми.'
         : 'Locks this Telegram browser only. Chat messages remain visible.'}>
       {replacing ? <Replacement /> : pending ? <BackupCode /> : <>
@@ -142,10 +145,9 @@ function SettingsPanel() {
       </>}
       {config && !replacing && <>
         <Row title={ru ? 'После сворачивания' : 'When minimized'}>
-          <select className="privacy-time" disabled={busy} value={config.minutes}
-            aria-label={ru ? 'Автоблокировка' : 'Auto-lock'} onChange={e => setDelay(Number(e.target.value))}>
-            {delays.map(n => <option key={n} value={n}>{n ? n + (ru ? ' мин' : ' min') : (ru ? 'Сразу' : 'Immediately')}</option>)}
-          </select>
+          <ChoiceMenu<number> className="privacy-time" disabled={busy} value={config.minutes}
+            label={ru ? 'Автоблокировка' : 'Auto-lock'} onChange={n => void setDelay(n)}
+            options={delays.map(n => ({ value: n, label: n ? n + (ru ? ' мин' : ' min') : (ru ? 'Сразу' : 'Immediately') }))} />
         </Row>
         <Row accent title={ru ? 'Заблокировать сейчас' : 'Lock now'} onClick={lock} />
       </>}

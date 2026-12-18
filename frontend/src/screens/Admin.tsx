@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorText, request } from '../api'
 import { openTelegramLink } from '../telegram'
 import type { Notify } from '../types'
-import { Avatar, Chip, Group, Icon, Row, ScreenHeader } from '../ui'
+import { Avatar, Chip, Group, Icon, Row, ScreenHeader, type IconName } from '../ui'
 
 // Админ-панель. Видна только админам из .env (сервер тоже проверяет), поэтому тексты только на русском
 
@@ -214,7 +214,8 @@ export function AdminTab({ section, onSection, filter, onFilter, onOpenUser, onB
   );
 }
 
-function Tile({ label, value, note, tone, onClick }: {
+function Tile({ icon, label, value, note, tone, onClick }: {
+  icon: IconName;
   label: string;
   value: string | number;
   note?: string;
@@ -223,8 +224,12 @@ function Tile({ label, value, note, tone, onClick }: {
 }) {
   const content = (
     <>
-      <span className="tile-label">{label}</span>
-      <span className={tone ? `tile-value tone-text-${tone}` : 'tile-value'}>{value}</span>
+      <span className="tile-label">
+        <span className={'section-symbol symbol-' + icon}><Icon name={icon} size={16} /></span>
+        {label}
+        {onClick && <Icon name="chevron-right" size={13} className="tile-arrow" />}
+      </span>
+      <span key={String(value)} className={tone ? `tile-value tone-text-${tone}` : 'tile-value'}>{value}</span>
       {note && <span className="tile-note">{note}</span>}
     </>
   );
@@ -255,14 +260,14 @@ function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast }: {
     <>
       <p className="admin-period">За {data.days} дней</p>
       <div className="tiles">
-        <Tile label="Пользователей" value={data.usersTotal} note={`+${data.usersNew} новых`} onClick={() => onUsers('all')} />
-        <Tile
+        <Tile icon="group" label="Пользователей" value={data.usersTotal} note={`+${data.usersNew} новых`} onClick={() => onUsers('all')} />
+        <Tile icon="mail"
           label="Подключили ящик"
           value={`${percent(data.cohortConnected, data.cohort)}%`}
           note={`${data.cohortConnected} из ${data.cohort} новых`}
         />
-        <Tile label="Платных" value={data.paid} note={`${data.trials} на пробном Pro`} onClick={() => onUsers('paid')} />
-        <Tile
+        <Tile icon="star" label="Платных" value={data.paid} note={`${data.trials} на пробном Pro`} onClick={() => onUsers('paid')} />
+        <Tile icon="pulse"
           label="Система"
           value={systemOk ? 'Норма' : 'Ошибки'}
           tone={systemOk ? 'ok' : 'warn'}
@@ -828,9 +833,9 @@ function AdminSystem({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: 
   return (
     <>
       <div className="tiles tiles-3">
-        <Tile label="Работают" value={data.mailboxesOk} tone="ok" />
-        <Tile label="С ошибкой" value={data.mailboxesError} tone={data.mailboxesError > 0 ? 'error' : undefined} />
-        <Tile label="Ожидают" value={data.mailboxesConnecting} tone={data.mailboxesConnecting > 0 ? 'warn' : undefined} />
+        <Tile icon="check" label="Работают" value={data.mailboxesOk} tone="ok" />
+        <Tile icon="bell" label="С ошибкой" value={data.mailboxesError} tone={data.mailboxesError > 0 ? 'error' : undefined} />
+        <Tile icon="pause" label="Ожидают" value={data.mailboxesConnecting} tone={data.mailboxesConnecting > 0 ? 'warn' : undefined} />
       </div>
 
       {data.broken.length > 0 && (
@@ -932,8 +937,8 @@ function AdminMoney({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: n
     <>
       {!data.billingEnabled && <p className="field-hint">Оплата выключена (BILLING_ENABLED=false): все пользуются Pro бесплатно.</p>}
       <div className="tiles">
-        <Tile label="За 30 дней" value={`${data.revenue30} ⭐`} note={`всего ${data.revenueTotal} ⭐`} />
-        <Tile label="Платных" value={data.pro + data.business} note={`Pro ${data.pro} · Business ${data.business}`} />
+        <Tile icon="star" label="За 30 дней" value={`${data.revenue30} ⭐`} note={`всего ${data.revenueTotal} ⭐`} />
+        <Tile icon="star" label="Платных" value={data.pro + data.business} note={`Pro ${data.pro} · Business ${data.business}`} />
       </div>
 
       <Group title="Ссылка-приглашение" footer="Одноразовая: кто первым откроет и нажмет «Начать», получит подписку. Если подписка уже есть, срок добавится.">

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatListDate, MAIL_TIMEOUT_MS, readError, setStar, type Folder } from './mailUtils'
 import { absoluteServerUrl, type Request } from './api'
-import { t } from './i18n'
+import { lang, t } from './i18n'
+import { ChoiceMenu } from './ChoiceMenu'
 import { MailLoading } from './MailLoading'
 import { MailHtml, MailText } from './MailHtml'
 import { downloadFile, pdfPreviewSupported, shareMessage, showBackButton } from './telegram'
@@ -149,15 +150,21 @@ const displaySubject = (subject: string) => (!subject || subject === '(no subjec
 const displaySender = (from: string) => (!from || from === '(sender unknown)' ? t.unknownSender : from);
 
 // Only format a single, unambiguous display name and address. Preserve lists verbatim.
-function ContactLine({ value }: { value: string }) {
+function singleContact(value: string) {
   const match = /^([^<>@]+)<([^<>\s@,;]+@[^<>\s@,;]+)>$/u.exec(value.trim())
-  if (!match) return <>{value}</>
+  if (!match) return null
   const name = match[1].trim().replace(/^"([^"]+)"$/u, '$1')
-  if (!name || name.includes('"')) return <>{value}</>
+  if (!name || name.includes('"')) return null
+  return { name, address: match[2] }
+}
+
+function ContactLine({ value }: { value: string }) {
+  const contact = singleContact(value)
+  if (!contact) return <bdi>{value}</bdi>
   return (
     <>
-      <bdi className="contact-name">{name}</bdi>
-      <bdi className="contact-address">{match[2]}</bdi>
+      <bdi className="contact-name">{contact.name}</bdi>
+      <bdi className="contact-address" dir="ltr">{contact.address}</bdi>
     </>
   )
 }
@@ -167,6 +174,38 @@ function formatFullDate(millis?: number | null): string {
   return new Date(millis).toLocaleString(t.locale, {
     day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
   });
+}
+
+function LetterHeader({ message }: { message: MailMessage }) {
+  const from = displaySender(message.from)
+  const contact = singleContact(from)
+  const name = contact?.name || from.split('@')[0]
+  const initials = name.match(/(?:^|\s)[\p{L}\p{N}]/gu)?.slice(0, 2).join('').replace(/\s/g, '').toUpperCase() || '@'
+  const recipient = message.to || '—'
+  const date = formatFullDate(message.date)
+  const details = lang === 'ru' ? 'Подробности письма' : 'Message details'
+  return <div className="letter-head">
+    <div className="letter-sender">
+      <span className="letter-avatar" aria-hidden="true">{initials}</span>
+      <span className="letter-contact">
+        <span className="letter-caption">{t.metaFrom}</span>
+        <ContactLine value={from} />
+      </span>
+    </div>
+    <details>
+      <summary title={details}>
+        <span className="letter-recipient">{t.metaTo} · <bdi>{singleContact(recipient)?.address ?? recipient}</bdi></span>
+        {message.cc && <span className="letter-copy">{t.metaCc}</span>}
+        <span className="letter-time">{formatListDate(message.date)}</span>
+        <span className="letter-more"><span className="letter-hint">{details}</span><Icon name="chevron-right" size={16} /></span>
+      </summary>
+      <dl className="message-meta">
+        <dt>{t.metaTo}</dt><dd><ContactLine value={recipient} /></dd>
+        {message.cc && <><dt>{t.metaCc}</dt><dd><ContactLine value={message.cc} /></dd></>}
+        {date && <><dt>{t.metaDate}</dt><dd>{date}</dd></>}
+      </dl>
+    </details>
+  </div>
 }
 
 export function MailboxView({ account, request, limited = false, onUpgrade, onClose, initialQuery = '' }: Props) {
@@ -373,11 +412,8 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
         <button type="button" className="chip" aria-pressed={withAttachments} onClick={() => setWithAttachments((value) => !value)}>
           {t.withAttachments}
         </button>
-        <select className="chip-select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label={t.sortLabel}>
-          <option value="new">{t.sortNew}</option>
-          <option value="old">{t.sortOld}</option>
-          <option value="sender">{t.sortSender}</option>
-        </select>
+        <ChoiceMenu<Sort> className="chip-select" value={sort} onChange={setSort} label={t.sortLabel}
+          options={[{ value: 'new', label: t.sortNew }, { value: 'old', label: t.sortOld }, { value: 'sender', label: t.sortSender }]} />
       </div>
 
       {query && (
@@ -660,12 +696,7 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
             <h2 className="message-subject">{displaySubject(message.subject)}</h2>
             <StarButton starred={message.starred === true} disabled={busy} onClick={toggleStar} />
           </div>
-          <dl className="message-meta">
-            <dt>{t.metaFrom}</dt><dd><ContactLine value={displaySender(message.from)} /></dd>
-            <dt>{t.metaTo}</dt><dd><ContactLine value={message.to || '—'} /></dd>
-            {message.cc && (<><dt>{t.metaCc}</dt><dd><ContactLine value={message.cc} /></dd></>)}
-            <dt>{t.metaDate}</dt><dd>{formatFullDate(message.date)}</dd>
-          </dl>
+          <LetterHeader key={message.uid} message={message} />
 
           {message.attachments.length > 0 && folder === 'inbox' && (
             <ul className="message-files">

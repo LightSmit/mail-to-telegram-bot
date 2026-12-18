@@ -5,7 +5,7 @@ import { linkifyMail, mailParts, openMailLink } from './mailLinks'
 export function MailText({ text }: { text: string }) {
   return (
     <div className="message-body">
-      {mailParts(text).map(({ text: label, href }, i) => href ? (
+      {mailParts(text.replace(/^(?:[ \t]*\r?\n)+/, '')).map(({ text: label, href }, i) => href ? (
         <a
           key={i}
           href={href}
@@ -30,6 +30,37 @@ function followLink(event: MouseEvent) {
   if (!link) return;
   event.preventDefault();
   openMailLink(link.getAttribute('href') ?? '');
+}
+
+// Only remove empty opening lines in simple mail. Never rewrite a link or a formatted block.
+function trimOpening(body: HTMLElement) {
+  const blanks: ChildNode[] = [];
+  let node: ChildNode | null = body.firstChild;
+  for (let step = 0; node && step < 80; step++) {
+    if (node.nodeType === 3 && node.textContent?.trim()) break;
+    if (node.nodeType === 1) {
+      const element = node as Element;
+      if (element.matches('div,p,span')) {
+        if (element.firstChild) {
+          node = element.firstChild;
+          continue;
+        }
+      } else if (!element.matches('br')) break;
+    }
+    blanks.push(node);
+    while (node && !node.nextSibling && node.parentElement !== body) node = node.parentElement;
+    node = node?.nextSibling ?? null;
+  }
+  if (!node || !body.textContent?.trim()) return;
+  for (const blank of blanks) {
+    let parent = blank.parentElement;
+    blank.remove();
+    while (parent && parent !== body && !parent.hasChildNodes() && parent.matches('div,p,span')) {
+      const empty: HTMLElement = parent;
+      parent = empty.parentElement;
+      empty.remove();
+    }
+  }
 }
 
 // Есть ли в письме внешние картинки (ими рассылки отслеживают открытие)
@@ -59,7 +90,8 @@ body{padding:12px;font:15px/1.45 -apple-system,Roboto,'Segoe UI',sans-serif;over
 img{max-width:100%;height:auto;}
 a{color:#1a73e8;}
 a[href]{cursor:pointer;}
-${adapt ? `@media (prefers-color-scheme: dark) {
+${adapt ? `body > :first-child { margin-block-start: 0; }
+@media (prefers-color-scheme: dark) {
   html,body { background:#152030; color:#f5f7fa; }
   a,a:visited { color:#91caff; }
   blockquote { border-inline-start:2px solid #496385; margin-inline:0; padding-inline-start:12px; }
@@ -107,6 +139,7 @@ ${adapt ? `@media (prefers-color-scheme: dark) {
         }
       }
       if (!linked && next.readyState !== 'loading') {
+        if (adapt) trimOpening(next.body);
         linkifyMail(next);
         linked = true;
       }
@@ -123,7 +156,7 @@ ${adapt ? `@media (prefers-color-scheme: dark) {
       window.removeEventListener('resize', fit);
       detach();
     };
-  }, [doc]);
+  }, [doc, adapt]);
 
   return (
     <div className="mail-html">

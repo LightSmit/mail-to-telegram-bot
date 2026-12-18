@@ -31,7 +31,8 @@ export function ScreenHeader({ title, subtitle, onBack, large = false, right }: 
 }
 
 /** Группа строк в стиле настроек Telegram: заголовок, карточка, подпись. */
-export function Group({ title, footer, children, className }: {
+export function Group({ title, footer, children, className, icon }: {
+  icon?: IconName;
   title?: string;
   footer?: ReactNode;
   children: ReactNode;
@@ -39,7 +40,10 @@ export function Group({ title, footer, children, className }: {
 }) {
   return (
     <section className={className ? `group ${className}` : 'group'}>
-      {title && <h2 className="group-title">{title}</h2>}
+      {title && <h2 className="group-title">
+        {icon && <span className={'section-symbol symbol-' + icon}><Icon name={icon} size={16} /></span>}
+        {title}
+      </h2>}
       <div className="group-card">{children}</div>
       {footer && <p className="group-footer">{footer}</p>}
     </section>
@@ -169,7 +173,7 @@ export function Notice({ kind, text, onClose }: { kind: 'info' | 'ok' | 'error';
 export type IconName =
   | 'mail' | 'star' | 'settings' | 'shield' | 'chevron-left' | 'chevron-right' | 'plus' | 'close' | 'copy'
   | 'pause' | 'list' | 'filter' | 'group' | 'lock' | 'send' | 'check' | 'key' | 'sparkle' | 'globe' | 'trash' | 'external'
-  | 'bell' | 'pulse' | 'search' | 'download' | 'share';
+  | 'moon' | 'bell' | 'pulse' | 'search' | 'download' | 'share';
 
 const PATHS: Record<IconName, ReactNode> = {
   'mail': <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M4 7l8 6 8-6" /></>,
@@ -193,6 +197,7 @@ const PATHS: Record<IconName, ReactNode> = {
   'globe': <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z" /></>,
   'trash': <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />,
   'external': <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" />,
+  'moon': <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14z" />,
   'bell': <><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15L6 16z" /><path d="M10 20.5a2 2 0 004 0" /></>,
   'pulse': <path d="M3 12h4l2.5-6 5 12L17 12h4" />,
   'search': <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,

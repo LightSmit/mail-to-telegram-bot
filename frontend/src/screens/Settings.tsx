@@ -69,14 +69,14 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
   };
 
   return (
-    <div className="screen">
+    <div className="screen settings-screen">
       <ScreenHeader large title={t.tabSettings} />
 
       <PrivacySettings />
 
       {settings && (
         <>
-          <Group title={t.howToSend} footer={settings.digestHours > 0 ? t.digestOnHint : t.digestOffHint}>
+          <Group icon="bell" title={t.howToSend} footer={settings.digestHours > 0 ? t.digestOnHint : t.digestOffHint}>
             {DIGEST_HOURS.map((hours, index) => (
               <Row key={hours} title={t.digestOptions[index]} onClick={() => update({ digestHours: hours })}>
                 {settings.digestHours === hours && <span className="row-check"><Icon name="check" size={18} /></span>}
@@ -84,7 +84,7 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
             ))}
           </Group>
 
-          <Group title={t.quietHours} footer={`${t.quietHint} ${t.timezone(browserTimezone())}`}>
+          <Group icon="moon" title={t.quietHours} footer={`${t.quietHint} ${t.timezone(browserTimezone())}`}>
             <SwitchRow title={t.quietHours} checked={settings.quietEnabled} onChange={(quietEnabled) => update({ quietEnabled })} />
             {settings.quietEnabled && (
               <>
@@ -131,7 +131,7 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
         </Row>
       </Group>
 
-      <Group title={t.myData} footer={confirmDelete ? t.deleteWarning : t.myDataHint}>
+      <Group icon="trash" title={t.myData} footer={confirmDelete ? t.deleteWarning : t.myDataHint}>
         {confirmDelete ? (
           <>
             <Row title={deleting ? t.deleting : t.deleteConfirm} danger onClick={deleting ? undefined : deleteAll} />

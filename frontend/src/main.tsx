@@ -8,6 +8,7 @@ import { PrivacyGate } from './Privacy'
 import { startPrivacy } from './privacyLock'
 import './index.css'
 import './controls.css'
+import './details.css'
 import './controls'
 
 document.documentElement.lang = lang;

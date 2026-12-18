@@ -137,7 +137,7 @@ export function AccountSettings() {
     }
     setShow(true);
   }
-  return <Group title={ru ? 'Защита аккаунта' : 'Account protection'}>
+  return <Group icon="shield" title={ru ? 'Защита аккаунта' : 'Account protection'}>
     <Row title={enabled ? (ru ? 'Отключить серверный пароль' : 'Disable server password') :
       (ru ? 'Включить серверный пароль' : 'Enable server password')}
       subtitle={ru ? 'Все устройства · сессия 15 минут · сообщения в чате остаются видимыми' :
