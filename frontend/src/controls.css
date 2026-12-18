@@ -1,0 +1,129 @@
+/* Shared surfaces. Preserve the Telegram palette for custom light themes. */
+:root {
+  --edge: inset 0 1px 0 #ffffff38, inset 0 0 0 1px #e1edff18, inset 0 -1px 1px #00132b26;
+  --sheen: linear-gradient(175deg, #ffffff10, transparent 65%);
+  --glass-ink: #a4d2ff;
+  --glass-fill: #89bfff1c;
+  --glass-tab: #142134ed;
+  --key-shadow: 0 4px 12px #020e2224;
+}
+:root[data-tg-scheme='light'] {
+  --edge: inset 0 1px 0 #ffffffb0, inset 0 0 0 1px #223a5f14, inset 0 -1px 1px #1431560c;
+  --sheen: linear-gradient(175deg, #ffffff42, transparent 65%);
+  --glass-ink: color-mix(in srgb, var(--link) 63%, var(--text));
+  --glass-fill: color-mix(in srgb, var(--link) 10%, var(--card));
+  --glass-tab: color-mix(in srgb, var(--card) 90%, transparent);
+  --key-shadow: 0 3px 9px #172e5212;
+}
+
+:is(.primary, .secondary, .tinted, .chip, .chip-select, :where(button).plan-pill, .icon-button,
+    .privacy-time, .search-bar, .sheet-cancel, .back-link, :where(.mail-head) .back) {
+  border-radius: 999px;
+  box-shadow: var(--edge);
+  background-image: var(--sheen);
+}
+:is(.secondary, .tinted, :where(button).plan-pill, .icon-button, .sheet-cancel, .back-link, :where(.mail-head) .back) {
+  background-color: var(--glass-fill);
+  color: var(--glass-ink);
+}
+.back-link, .mail-head .back, .sheet-cancel {
+  padding: 8px 14px;
+  font-size: 15px;
+  font-weight: 550;
+}
+.primary {
+  background: linear-gradient(170deg, #1772e5 0%, #0966db 60%, #005bd2);
+  color: white;
+  box-shadow: inset 0 1px 0 #fff8, inset 0 0 0 1px #ffffff25, inset 0 -1px 1px #002f8650,
+              0 4px 12px #005cdb29;
+  letter-spacing: -.012em;
+}
+.primary.big { min-height: 52px; font-size: 17px; }
+:is(.primary, .secondary, .tinted, .star-button):active { transform: none; }
+:is(.primary, .secondary, .tinted):disabled { box-shadow: none; }
+:is(.trial-button, .offer, .mode-card, button.tile) {
+  border-radius: 21px;
+  box-shadow: var(--edge), var(--key-shadow);
+}
+.trial-button {
+  background: var(--sheen), var(--glass-fill);
+  border: 1px solid var(--separator);
+  color: var(--glass-ink);
+}
+:is(.segmented, .mini-segmented) {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 7%, var(--card));
+  box-shadow: inset 0 1px 3px #00142b14;
+}
+:is(.segmented, .mini-segmented) button { border-radius: 999px; }
+.segmented button { min-height: 38px; }
+.segmented button[aria-selected='true'], .mini-segmented button[aria-pressed='true'],
+.chip[aria-pressed='true'], .tab[aria-current='page'] {
+  background: var(--sheen), var(--glass-fill);
+  color: var(--glass-ink);
+  box-shadow: var(--edge), var(--key-shadow);
+}
+:root[data-tg-scheme='light'] .segmented button[aria-selected='true'] { background: var(--card); }
+.switch { box-shadow: var(--edge); }
+.switch[aria-checked='true'] { background: #26b85c; }
+.switch-knob { box-shadow: 0 2px 6px #00112f40, inset 0 -1px 2px #c9d8e94d; }
+.tabbar {
+  bottom: calc(9px + env(safe-area-inset-bottom, 0px));
+  margin: auto;
+  width: min(94%, 490px);
+  padding: 5px;
+  border: 0;
+  border-radius: 36px;
+  box-shadow: var(--edge), 0 6px 24px #020b202e;
+  background: var(--glass-tab);
+  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  backdrop-filter: blur(22px) saturate(1.45);
+}
+.tab { padding: 7px 0; gap: 2px; border-radius: 28px; min-width: 0; }
+@media (max-width: 355px) { .tab { font-size: 10px; } }
+
+/* Use a separate reflection so fill, focus ring and selected state stay intact. */
+:where(button, [role="button"], a.primary, a.secondary, a.tinted, a.link-button) {
+  position: relative;
+}
+:is(button, [role="button"], a.primary, a.secondary, a.tinted, a.link-button)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 104px 76px at var(--spot-x, 50%) var(--spot-y, 50%), #fff3, transparent);
+  opacity: 0;
+  transition: opacity .24s;
+}
+:is(button, [role="button"], a.primary, a.secondary, a.tinted, a.link-button):is([data-contact], :active):not(:disabled, [aria-disabled='true'])::after {
+  opacity: 1;
+  transition-duration: .06s;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(button, [role="button"], a.primary, a.secondary, a.tinted, a.link-button):hover:not(:disabled, [aria-disabled='true']) {
+    filter: brightness(1.09);
+  }
+  :is(.text-button, .link-button, .message-file-name):hover { text-decoration: underline; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, [role="button"], a.primary, a.secondary, a.tinted, a.link-button) {
+    transition: scale .42s cubic-bezier(.22, 1.65, .34, 1), translate .36s cubic-bezier(.22, 1.55, .34, 1),
+                background-color .18s, color .16s, filter .16s, opacity .16s;
+  }
+  :is(button, [role="button"], a.primary, a.secondary, a.tinted, a.link-button):is([data-contact], :focus-visible:active):not(:disabled, [aria-disabled='true']) {
+    scale: var(--lift, 1.025);
+    translate: var(--pull-x, 0px) var(--pull-y, 0px);
+    transition-duration: .16s, .12s, .16s, .16s, .16s, .16s;
+  }
+  :is(button, [role="button"]):is(.row, .mail-row, .tile, .mode-card, .tab, .switch, .message-file-name, .search-bar),
+  :is(.segmented, .mini-segmented) button {
+    scale: none !important;
+    translate: none !important;
+  }
+  .tab[data-contact] svg, .switch[data-contact] .switch-knob { scale: 1.09; }
+  .tab svg, .switch-knob { transition: scale .32s cubic-bezier(.18, 1.6, .35, 1), transform .2s ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button::after, [role="button"]::after, a::after { transition: none; }
+}

@@ -166,7 +166,7 @@ class MailForwardingService(
         val code = verificationCode(account, metadata.subject, body = null)
         val chatId = cardChatId(account)
         val vip = isVipSender(account, metadata.from)
-        val text = formatPendingNotification(
+        val card = formatPendingNotification(
             account = account,
             metadata = metadata,
             t = t,
@@ -192,12 +192,12 @@ class MailForwardingService(
         val silent = !vip && (quiet || currentFilters(account).silent)
 
         return try {
-            telegramControlClient.sendMessageWithButtons(chatId = chatId, text = text, buttons = buttons, silent = silent)
+            telegramControlClient.sendMessageWithButtons(chatId = chatId, text = card.text, entities = card.entities, buttons = buttons, silent = silent)
         } catch (exception: TelegramApiException) {
             // Группа стала супергруппой: запоминаем новый ID и отправляем туда
             val newChatId = exception.migrateToChatId ?: throw exception
             onGroupMigrated(chatId, newChatId)
-            telegramControlClient.sendMessageWithButtons(chatId = newChatId, text = text, buttons = buttons, silent = silent)
+            telegramControlClient.sendMessageWithButtons(chatId = newChatId, text = card.text, entities = card.entities, buttons = buttons, silent = silent)
         }
     }
 
@@ -266,11 +266,11 @@ class MailForwardingService(
         val base = miniAppUrl?.trimEnd('/') ?: return null
         val param = "m${account.id}_${uidValidity}_$uid"
         val text = texts(account).buttonOpen
-        if (chatId > 0) return TelegramInlineButton(text = text, webAppUrl = "$base/?open=$param")
+        if (chatId > 0) return TelegramInlineButton(text = text, webAppUrl = "$base/?open=$param", primary = true)
         val username = cachedBotUsername
             ?: runCatching { botUsername() }.getOrNull()?.also { name -> cachedBotUsername = name }
             ?: return null
-        return TelegramInlineButton(text = text, url = "https://t.me/$username?startapp=$param")
+        return TelegramInlineButton(text = text, url = "https://t.me/$username?startapp=$param", primary = true)
     }
 
     @Volatile
@@ -332,16 +332,18 @@ class MailForwardingService(
             val code = verificationCode(account, message.subject, message.body)
             val chatId = cardChatId(account)
             try {
+                val card = formatNotification(
+                    account = account,
+                    message = message,
+                    t = t,
+                    code = code,
+                    vip = isVipSender(account, message.senderAddress ?: message.from),
+                )
                 telegramControlClient.editMessageWithButtons(
                     chatId = chatId,
                     messageId = telegramMessageId,
-                    text = formatNotification(
-                        account = account,
-                        message = message,
-                        t = t,
-                        code = code,
-                        vip = isVipSender(account, message.senderAddress ?: message.from),
-                    ),
+                    text = card.text,
+                    entities = card.entities,
                     buttons = forChat(
                         summaryButtons(
                             account = account,
@@ -499,7 +501,7 @@ class MailForwardingService(
         ) ?: return
 
         val t = texts(account)
-        val fullText = formatFullMessage(
+        val fullCard = formatFullMessage(
             account = account,
             message = message,
             t = t,
@@ -537,15 +539,12 @@ class MailForwardingService(
             }
 
             try {
-                if (
-                    telegramControlClient.fitsSingleTextMessage(
-                        fullText,
-                    )
-                ) {
+                if (telegramControlClient.fitsSingleTextMessage(fullCard.text)) {
                     telegramControlClient.editMessageWithButtons(
                         chatId = chatId,
                         messageId = sourceMessageId,
-                        text = fullText,
+                        text = fullCard.text,
+                        entities = fullCard.entities,
                         buttons = buttons,
                     )
 
@@ -554,7 +553,7 @@ class MailForwardingService(
                     val newMessageIds =
                         telegramControlClient.sendLongMessageWithButtons(
                             chatId = chatId,
-                            text = fullText,
+                            text = fullCard.text,
                             buttons = buttons,
                         )
 
@@ -597,7 +596,7 @@ class MailForwardingService(
 
         val t = texts(account)
         val code = verificationCode(account, message.subject, message.body)
-        val summaryText = formatNotification(
+        val summaryCard = formatNotification(
             account = account,
             message = message,
             t = t,
@@ -634,7 +633,8 @@ class MailForwardingService(
                 telegramControlClient.editMessageWithButtons(
                     chatId = chatId,
                     messageId = sourceMessageId,
-                    text = summaryText,
+                    text = summaryCard.text,
+                    entities = summaryCard.entities,
                     buttons = buttons,
                 )
 
@@ -656,7 +656,8 @@ class MailForwardingService(
                 val summaryMessageId =
                     telegramControlClient.sendMessageWithButtons(
                         chatId = chatId,
-                        text = summaryText,
+                        text = summaryCard.text,
+                        entities = summaryCard.entities,
                         buttons = buttons,
                     )
 
@@ -1226,42 +1227,23 @@ class MailForwardingService(
         )
     }
 
-    // Шапка карточки: ящик, получатель, отправитель, тема, дата
-    private fun StringBuilder.appendHeader(
-        title: String,
-        account: MailAccountConfig,
-        from: String,
-        subject: String,
-        date: String,
-        t: Texts,
-    ) {
-        appendLine(title)
-        appendLine()
-        appendLine("${t.labelMailbox}: ${account.name}")
-        appendLine("${t.labelTo}: ${account.username}")
-        appendLine("${t.labelFrom}: ${displaySender(from, t)}")
-        appendLine("${t.labelSubject}: ${displaySubject(subject, t)}")
-        appendLine("${t.labelDate}: $date")
-    }
-
     private fun formatPendingNotification(
         account: MailAccountConfig,
         metadata: MailOutboxEmailMetadata,
         t: Texts,
         code: String? = null,
         vip: Boolean = false,
-    ): String = buildString {
-        appendHeader(
-            title = if (vip) t.newEmailVip else t.newEmail,
-            account = account,
-            from = metadata.from,
-            subject = metadata.subject,
-            date = formatMessageDate(metadata.sentAt, metadata.receivedAt, t),
-            t = t,
-        )
-        append("${t.labelAttachments}: ${t.attachmentsChecking}")
-        code?.let { value -> append('\n').append(t.billing.otpLine(value)) }
-    }
+    ): MailCard = mailCard(
+        t = t,
+        mailbox = account.name,
+        recipient = account.username,
+        sender = displaySender(metadata.from, t),
+        subject = displaySubject(metadata.subject, t),
+        date = formatMessageDate(metadata.sentAt, metadata.receivedAt, t),
+        files = null,
+        code = code,
+        vip = vip,
+    )
 
     private fun formatNotification(
         account: MailAccountConfig,
@@ -1269,44 +1251,35 @@ class MailForwardingService(
         t: Texts,
         code: String? = null,
         vip: Boolean = false,
-    ): String = buildString {
-        appendHeader(
-            title = if (vip) t.newEmailVip else t.newEmail,
-            account = account,
-            from = message.from,
-            subject = message.subject,
-            date = formatMessageDate(message.sentAt, message.receivedAt, t),
-            t = t,
-        )
-        append("${t.labelAttachments}: ${t.attachmentCount(attachmentCount(message))}")
-        code?.let { value -> append('\n').append(t.billing.otpLine(value)) }
-    }
+    ): MailCard = mailCard(
+        t = t,
+        mailbox = account.name,
+        recipient = account.username,
+        sender = displaySender(message.from, t),
+        subject = displaySubject(message.subject, t),
+        date = formatMessageDate(message.sentAt, message.receivedAt, t),
+        files = attachmentCount(message),
+        code = code,
+        vip = vip,
+    )
 
     private fun formatFullMessage(
         account: MailAccountConfig,
         message: EmailSummary,
         t: Texts,
-    ): String {
-        val body = message.body
-            ?.takeIf { text -> text.isNotBlank() }
-            ?: t.noBody
-
-        return buildString {
-            appendHeader(
-                title = t.fullEmail,
-                account = account,
-                from = message.from,
-                subject = message.subject,
-                date = formatMessageDate(message.sentAt, message.receivedAt, t),
-                t = t,
-            )
+    ): MailCard {
+        val header = formatNotification(account, message, t)
+        val text = buildString {
+            appendLine(header.text)
             appendLine()
-            appendLine("──────────")
-            appendLine(body)
-            appendLine("──────────")
-            appendLine()
-            appendAttachmentOverview(message, t)
+            append(message.body?.takeIf { it.isNotBlank() } ?: t.noBody)
+            if (attachmentCount(message) > 0) {
+                appendLine()
+                appendLine()
+                appendAttachmentOverview(message, t)
+            }
         }.trimEnd()
+        return header.copy(text = text)
     }
 
     private fun StringBuilder.appendAttachmentOverview(

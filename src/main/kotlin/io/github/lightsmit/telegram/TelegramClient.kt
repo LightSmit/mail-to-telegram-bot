@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.io.buffered
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
@@ -80,6 +81,7 @@ data class TelegramInlineButton(
     // Нажатие копирует этот текст в буфер обмена (например, код подтверждения)
     val copyText: String? = null,
     val webAppUrl: String? = null,
+    val primary: Boolean = false,
 )
 
 class TelegramClient(
@@ -140,6 +142,7 @@ class TelegramClient(
         silent: Boolean = false,
         // Сколько кнопок в строке
         perRow: Int = 2,
+        entities: JsonArray? = null,
     ): Long {
         require(buttons.isNotEmpty()) {
             "At least one Telegram button is required"
@@ -152,6 +155,7 @@ class TelegramClient(
                 formParameters = Parameters.build {
                     append("chat_id", chatId.toString())
                     append("text", text)
+                    entities?.let { append("entities", it.toString()) }
                     append("link_preview_options", NO_LINK_PREVIEW)
                     append("reply_markup", replyMarkup.toString())
                     if (silent) append("disable_notification", "true")
@@ -307,6 +311,7 @@ class TelegramClient(
         messageId: Long,
         text: String,
         buttons: List<TelegramInlineButton>,
+        entities: JsonArray? = null,
     ) {
         require(buttons.isNotEmpty()) {
             "At least one Telegram button is required"
@@ -325,6 +330,7 @@ class TelegramClient(
                     append("chat_id", chatId.toString())
                     append("message_id", messageId.toString())
                     append("text", text)
+                    entities?.let { append("entities", it.toString()) }
                     append("link_preview_options", NO_LINK_PREVIEW)
                     append("reply_markup", replyMarkup.toString())
                 },
@@ -799,13 +805,17 @@ class TelegramClient(
                 "inline_keyboard",
                 buildJsonArray {
                     // По умолчанию не больше двух кнопок в строке: на телефоне длинные подписи обрезаются
-                    buttons.chunked(perRow).forEach { row ->
+                    val rows = if (buttons.firstOrNull()?.primary == true) {
+                        listOf(buttons.take(1)) + buttons.drop(1).chunked(perRow)
+                    } else buttons.chunked(perRow)
+                    rows.forEach { row ->
                         add(
                             buildJsonArray {
                                 row.forEach { button ->
                                     add(
                                         buildJsonObject {
                                             put("text", button.text)
+                                            if (button.primary) put("style", "primary")
                                             button.callbackData?.let { data -> put("callback_data", data) }
                                             button.url?.let { url -> put("url", url) }
                                             button.copyText?.let { text ->
