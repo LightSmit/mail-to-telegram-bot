@@ -45,6 +45,8 @@ export function MailHtml({ html }: { html: string }) {
   const [images, setImages] = useState(false);
   const [height, setHeight] = useState(200);
   const hasRemote = REMOTE_IMAGES.test(html);
+  // Only adapt simple messages. Preserve branding, artwork and explicit colour pairs.
+  const adapt = !/<(?:style|link|img|picture|svg|video|table|canvas|object)\b|\s(?:bgcolor|background|color|text|link|vlink|alink|fill|stroke)\s*=|(?:color|background(?:-[a-z-]+)?|filter|shadow)\s*:|(?:gradient|url)\s*\(/i.test(html);
 
   const imgSrc = images ? 'data: https: http:' : 'data:';
   const doc = `<!doctype html><html><head><meta charset="utf-8">
@@ -57,6 +59,11 @@ body{padding:12px;font:15px/1.45 -apple-system,Roboto,'Segoe UI',sans-serif;over
 img{max-width:100%;height:auto;}
 a{color:#1a73e8;}
 a[href]{cursor:pointer;}
+${adapt ? `@media (prefers-color-scheme: dark) {
+  html,body { background:#152030; color:#f5f7fa; }
+  a,a:visited { color:#91caff; }
+  blockquote { border-inline-start:2px solid #496385; margin-inline:0; padding-inline-start:12px; }
+}` : ''}
 </style></head><body>${html}</body></html>`;
 
   useLayoutEffect(() => {
@@ -128,7 +135,7 @@ a[href]{cursor:pointer;}
       <iframe
         ref={frame}
         title={t.emailContent}
-        className="mail-html-frame"
+        className={adapt ? 'mail-html-frame mail-adaptive' : 'mail-html-frame'}
         // Без allow-scripts код письма не выполняется; allow-same-origin нужен, чтобы
         // подогнать высоту и перехватить ссылки
         sandbox="allow-same-origin"

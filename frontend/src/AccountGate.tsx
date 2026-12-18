@@ -1,4 +1,5 @@
 import WebApp from './twa'
+import { LockArt } from './LockArt'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, setSession, stateToken } from './api'
 import { lang } from './i18n'
@@ -188,6 +189,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
     <Context.Provider value={{ enabled: state.status === 'open', refresh }}>{children}</Context.Provider>
   );
   return <main className="privacy-gate"><section>
+    {state.status === 'locked' && <LockArt />}
     <h1>{ru ? 'Защита аккаунта' : 'Account protection'}</h1>
     {state.status === 'locked' ? <>
       <Form key={String(reset)} op={reset ? 'recover' : 'unlock'} salt={state.salt ?? ''}

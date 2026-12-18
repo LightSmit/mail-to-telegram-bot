@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
+import { pulse } from './feedback'
 import { initData, launchParam, showBackButton } from './telegram'
 import { lang, rememberLang, t, type Lang } from './i18n'
 import { LOGIN_TIMEOUT_MS, describeError, errorText, request, sleep } from './api'
@@ -513,6 +514,7 @@ function App() {
     ...(plan?.admin ? [{ id: 'admin' as const, icon: 'shield' as const, label: 'Админ' }] : []),
   ];
   const showTabs = !top && !onboarding;
+  const selectedTab = tabs.findIndex(item => item.id === tab);
 
   return (
     <div className={showTabs ? 'tab-layout' : undefined}>
@@ -525,13 +527,24 @@ function App() {
 
       {showTabs && (
         <nav className="tabbar" aria-label={t.tabMailboxes}>
+          {selectedTab >= 0 && (
+            <span className="tab-track" aria-hidden="true">
+              <span className="tab-highlight" style={{
+                width: `${100 / tabs.length}%`,
+                transform: `translateX(${100 * selectedTab}%)`,
+              }} />
+            </span>
+          )}
           {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
               className="tab"
               aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                if (tab !== item.id) pulse('change');
+                setTab(item.id);
+              }}
             >
               <Icon name={item.icon} size={24} />
               {item.label}

@@ -3,6 +3,7 @@ import { lang, t } from './i18n'
 import { Group, Row, SwitchRow } from './ui'
 import { action, delays, deviceType, discard, lock, permissions, setDelay, snapshot, subscribe, validSecret, type Mode } from './privacyLock'
 import { AccountGate, AccountSettings } from './AccountGate'
+import { LockArt } from './LockArt'
 import './privacy.css'
 
 const ru = lang === 'ru';
@@ -160,9 +161,7 @@ function Locked() {
   return (
     <main className="privacy-gate">
       <section>
-        <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
-          <rect x="9" y="20" width="30" height="23" rx="6" /><path d="M15 20v-6a9 9 0 0 1 18 0v6M24 29v5" strokeLinecap="round" />
-        </svg>
+        <LockArt />
         <h1>{ru ? 'Почта заблокирована' : 'Mail locked'}</h1>
         {replacing ? <Replacement /> : reset ? <>
           <p>{ru ? 'Введите сохранённый код восстановления, чтобы задать новый PIN или пароль.' : 'Enter your saved recovery code to set a new PIN or password.'}</p>

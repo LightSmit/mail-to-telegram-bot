@@ -1,4 +1,5 @@
 import { t } from '../i18n'
+import { MailLoading } from '../MailLoading'
 import type { PlanInfo } from '../plan'
 import { displayName, statusLabel, statusTone, type Account } from '../types'
 import { Avatar, Group, Icon, ScreenHeader, StatusLine } from '../ui'
@@ -80,9 +81,10 @@ export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch 
       )}
 
       {loading ? (
-        <p className="empty">{t.loadingMailboxes}</p>
+        <MailLoading label={t.loadingMailboxes} />
       ) : (
         <Group
+          className="mailbox-stack"
           title={t.connectedTitle}
           footer={limit ? t.mailboxesFooter(limit) : undefined}
         >

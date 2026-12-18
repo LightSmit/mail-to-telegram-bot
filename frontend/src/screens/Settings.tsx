@@ -1,3 +1,4 @@
+import { feedbackEnabled, hasFeedback, saveFeedback } from '../feedback'
 import { PrivacySettings } from '../Privacy'
 import { useEffect, useState } from 'react'
 import { lang, rememberLang, t, type Lang } from '../i18n'
@@ -26,6 +27,7 @@ interface Props {
 
 export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteAll }: Props) {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
+  const [haptics, setHaptics] = useState(feedbackEnabled);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -114,6 +116,16 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
             ))}
           </div>
         </Row>
+        {hasFeedback && (
+          <Row icon="pulse" iconBg="#257A94" title={t.hapticLabel}>
+            <span className="feedback-setting">
+              <Switch checked={haptics} label={t.hapticLabel} onChange={value => {
+                saveFeedback(value);
+                setHaptics(value);
+              }} />
+            </span>
+          </Row>
+        )}
         <Row icon="sparkle" iconBg="#5A4FB3" title={t.animatedBg} subtitle={t.animatedBgHint}>
           <Switch checked={sky} onChange={onSky} label={t.animatedBg} />
         </Row>

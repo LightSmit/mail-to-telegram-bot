@@ -58,7 +58,7 @@
 :is(.segmented, .mini-segmented) button { border-radius: 999px; }
 .segmented button { min-height: 38px; }
 .segmented button[aria-selected='true'], .mini-segmented button[aria-pressed='true'],
-.chip[aria-pressed='true'], .tab[aria-current='page'] {
+.chip[aria-pressed='true'], .tab-highlight {
   background: var(--sheen), var(--glass-fill);
   color: var(--glass-ink);
   box-shadow: var(--edge), var(--key-shadow);
@@ -164,4 +164,164 @@
 .referral-card .offer-buttons svg { flex: none; }
 @media (max-width: 380px) {
   .referral-card .offer-buttons { grid-template-columns: 1fr; }
+}
+
+/* The highlight moves inside the padded track shared by three or four tabs. */
+.tab-track { position: absolute; inset: 5px; pointer-events: none; }
+.tab-highlight {
+  display: block;
+  height: 100%;
+  border-radius: 28px;
+  transition: transform .36s cubic-bezier(.2, .92, .23, 1.05);
+}
+.tabbar .tab { position: relative; z-index: 1; }
+.tabbar .tab[aria-current='page'] { color: var(--glass-ink); font-weight: 600; }
+.tabbar .tab:focus-visible { outline-offset: -3px; }
+.feedback-setting { display: flex; flex: none; }
+
+/* Mailboxes */
+.mailbox-stack > .group-card {
+  background: transparent;
+  gap: 10px;
+  border-radius: 0;
+  overflow: visible;
+}
+.mailbox-stack .row + .row::before { display: none; }
+.mailbox-stack .row {
+  border-radius: 22px;
+  padding: 14px 16px;
+  box-shadow: var(--edge), var(--key-shadow);
+  background: var(--sheen), var(--card);
+  background-color: color-mix(in srgb, var(--card) 84%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
+}
+.mailbox-stack .row:active { background-color: color-mix(in srgb, var(--link) 12%, var(--card)); }
+.mailbox-stack .mailbox-row .row-title { font-weight: 600; letter-spacing: -.012em; }
+.mailbox-stack .row-subtitle { overflow-wrap: anywhere; }
+.mailbox-stack .avatar { box-shadow: inset 0 1px 1px #fff4, inset 0 -6px 12px #00102c17; }
+.mailbox-stack .row-accent { color: var(--glass-ink); min-height: 56px; padding-block: 9px; }
+.mailbox-stack .row-accent .row-title { color: inherit; }
+.mailbox-stack .avatar-add { background: var(--glass-fill); color: inherit; box-shadow: none; }
+
+/* Plan card: the layered arcs are decorative, prices and perks stay on top. */
+.plan-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 21px;
+  gap: 5px;
+  border-radius: 24px;
+  box-shadow: var(--edge), var(--key-shadow);
+}
+.plan-hero:is(.plan-hero-business, .plan-hero-pro) {
+  color: #fff;
+  background: radial-gradient(ellipse at 92% -10%, #398bd2 0%, transparent 55%),
+    linear-gradient(116deg, #363183, #233e77 74%);
+}
+.plan-hero-pro { --ring-color: #b6baff3d; }
+.plan-hero-business { --ring-color: #acf0ff3d; }
+.plan-hero::before, .plan-hero::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  width: 184px;
+  height: 184px;
+  right: -54px;
+  top: -99px;
+  border-radius: 50%;
+  border: 1px solid var(--ring-color, var(--separator));
+  box-shadow: 0 0 0 16px #fff1, 0 0 0 33px #fff1;
+}
+.plan-hero::after { top: -128px; right: -21px; box-shadow: none; }
+.plan-hero-label { font-weight: 550; opacity: .88; }
+.plan-hero-name { line-height: 1.12; font-size: 30px; letter-spacing: -.035em; margin-bottom: 6px; }
+.plan-hero-status { opacity: .96; }
+.offer-card, .referral-card { border-radius: 21px; box-shadow: var(--edge); }
+
+/* Lock screen stays separate from mailbox contents. */
+.privacy-gate { isolation: isolate; padding: 24px 16px; }
+.privacy-gate .sky { z-index: -1; }
+.privacy-gate section {
+  position: relative;
+  width: min(100%, 374px);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 30px;
+  box-shadow: var(--edge), 0 22px 65px #020d221c;
+  background: var(--card);
+  background: var(--sheen), color-mix(in srgb, var(--card) 86%, transparent);
+  padding: 30px clamp(16px, 5vw, 25px) 20px;
+}
+.privacy-gate h1 { letter-spacing: -.025em; font-size: clamp(20px, 6vw, 24px); margin: 0 0 6px; }
+.privacy-gate .lock-form { padding: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.privacy-gate .lock-form input:not([type='checkbox']), .privacy-gate section > input {
+  background: var(--bg);
+  min-height: 48px;
+  border-radius: 15px;
+  border-color: color-mix(in srgb, var(--hint) 42%, transparent);
+}
+.privacy-gate .lock-form label { text-align: left; font-size: 14px; }
+.privacy-gate .lock-form label small { margin-top: 6px; }
+.privacy-gate .link-button { min-height: 38px; padding: 6px; color: var(--glass-ink); }
+.lock-emblem {
+  width: 90px;
+  height: 90px;
+  display: grid;
+  place-items: center;
+  border-radius: 30px;
+  margin-bottom: 3px;
+  background: radial-gradient(circle at 22% 0%, #fff3, transparent 70%),
+    linear-gradient(145deg, #3878ec, #3153bb 78%, #493ac0);
+  box-shadow: inset 0 1px 1px #ffffff94, inset 0 -2px 3px #15147f36, 0 11px 33px #346cfc32;
+}
+.lock-emblem svg { color: white; }
+@media (max-height: 540px) {
+  .privacy-gate { padding-block: 10px; }
+  .privacy-gate section { padding-block: 12px; gap: 9px; }
+  .lock-emblem { width: 52px; height: 52px; border-radius: 18px; }
+  .lock-emblem svg { width: 36px; height: 36px; }
+}
+
+/* Loading states keep a meaningful label for screen readers. */
+.loading-mail { position: relative; }
+.loading-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.loading-lines { display: grid; gap: 10px; }
+.loading-lines > div {
+  padding: 18px;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 9px 14px;
+  align-items: center;
+  border-radius: 20px;
+  background: var(--card);
+}
+.loading-lines > div::before, .loading-lines i {
+  background: color-mix(in srgb, var(--hint) 22%, transparent);
+  border-radius: 20px;
+}
+.loading-lines > div::before { content: ''; width: 40px; height: 40px; grid-row: span 2; }
+.loading-lines i { width: 46%; height: 12px; }
+.loading-lines i + i { width: 82%; height: 10px; }
+.loading-lines > div:nth-child(2) i { width: 67%; }
+.loading-letter .loading-lines { background: var(--card); padding: 22px; border-radius: 20px; gap: 18px; }
+.loading-letter .loading-lines > div { grid-template-columns: 1fr; padding: 0; }
+.loading-letter .loading-lines > div::before { display: none; }
+.loading-letter .loading-lines i:first-child { width: 94%; }
+.mail-html-frame.mail-adaptive { color-scheme: inherit; background: var(--card); }
+@media (prefers-reduced-motion: no-preference) {
+  .loading-lines { animation: mail-wait 1.35s ease-in-out infinite alternate; }
+  .lock-emblem { animation: lock-arrive .45s cubic-bezier(.2, .86, .32, 1.18) both; }
+  .lock-shackle { animation: lock-settle .42s .13s ease-out both; }
+}
+@keyframes mail-wait { from { opacity: .58; } to { opacity: 1; } }
+@keyframes lock-arrive { from { opacity: .25; transform: translateY(6px) scale(.91); } to { opacity: 1; transform: none; } }
+@keyframes lock-settle { from { transform: translateY(-4px); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .tab-highlight { transition: none; }
+  .privacy-gate .sky { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mailbox-stack .row, .privacy-gate section { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }

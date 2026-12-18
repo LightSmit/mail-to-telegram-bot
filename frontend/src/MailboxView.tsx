@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatListDate, MAIL_TIMEOUT_MS, readError, setStar, type Folder } from './mailUtils'
 import { absoluteServerUrl, type Request } from './api'
 import { t } from './i18n'
+import { MailLoading } from './MailLoading'
 import { MailHtml, MailText } from './MailHtml'
 import { downloadFile, pdfPreviewSupported, shareMessage, showBackButton } from './telegram'
 import { Icon } from './ui'
@@ -391,11 +392,12 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
       {error && <div className="notice notice-error">{error}</div>}
       {starError && <div className="notice notice-error">{starError}</div>}
 
-      {!error && (
+      {!error && loading && items.length === 0 && (
+        <MailLoading label={query ? t.searching : t.loadingEmails} />
+      )}
+      {!error && (!loading || items.length > 0) && (
         <p className="mail-count">
-          {loading && items.length === 0
-            ? (query ? t.searching : t.loadingEmails)
-            : starredOnly
+          {starredOnly
               ? t.starredCount(total)
               : query || unreadOnly
                 ? t.found(total)
@@ -650,7 +652,7 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
       </div>
 
       {error && <div className="notice notice-error">{error}</div>}
-      {!error && !message && <p className="mail-count">{t.openingEmail}</p>}
+      {!error && !message && <MailLoading label={t.openingEmail} letter />}
 
       {message && (
         <article className="message">

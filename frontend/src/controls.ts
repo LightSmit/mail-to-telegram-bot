@@ -1,3 +1,5 @@
+import { pulse } from './feedback'
+
 // One listener set for all screens. Native click, scrolling and focus stay untouched.
 const controls = 'button, [role="button"], a.primary, a.secondary, a.tinted, a.link-button'
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -55,3 +57,11 @@ window.addEventListener('pagehide', release)
 document.addEventListener('scroll', release, options)
 document.addEventListener('visibilitychange', release)
 if (typeof reduced.addEventListener === 'function') reduced.addEventListener('change', release)
+
+// Only a completed click can trigger feedback, never a cancelled swipe.
+document.addEventListener('click', event => {
+  if (!event.isTrusted || !event.detail || !(event.target instanceof Element)) return
+  const button = event.target.closest('button.primary, button.chip, button.star-button, button.switch')
+  if (!button || button.closest(':disabled, [aria-disabled="true"], [inert], .feedback-setting')) return
+  pulse('tap')
+}, options)
