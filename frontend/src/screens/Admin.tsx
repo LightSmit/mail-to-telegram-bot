@@ -79,7 +79,8 @@ interface UserCard {
   lifetime: boolean;
   recurring: boolean;
   renewalCancelled: boolean;
-  trialRecord: boolean;
+  trialAccess?: string;
+  trialDays?: number;
   lastPayment?: { amount: number; offer: string; at: number } | null;
   startSource?: string | null;
   mailboxes: { id: number; email: string; host: string; forward: boolean; status: string; problem?: string | null; paused: boolean }[];
@@ -447,7 +448,23 @@ const UNITS: { id: 'd' | 'm' | 'y'; label: string }[] = [
   { id: 'y', label: 'лет' },
 ];
 
-type Confirm = 'revoke' | 'refund' | 'delete' | null;
+type Confirm = 'revoke' | 'refund' | 'delete' | 'trial' | null;
+
+function trialLabel(card: UserCard): string {
+  switch (card.trialAccess) {
+    case 'AVAILABLE': return `Доступен на ${card.trialDays} дн.`;
+    case 'RESTORED': return `Доступен повторно на ${card.trialDays} дн.`;
+    case 'USED': return 'Уже использован';
+    case 'TRIAL_ACTIVE': return 'Сейчас действует';
+    case 'PLAN_ACTIVE': return 'Есть действующая подписка';
+    case 'PAID': return 'Ранее была оплата';
+    case 'REWARD': return 'Реферальный бонус';
+    case 'DISABLED': return 'Отключён';
+    case 'AUTO': return 'Автоматический режим';
+    case 'ADMIN': return 'Администратор';
+    default: return 'Нет данных';
+  }
+}
 
 /** Выбор срока: готовые варианты или свой (число дней, месяцев или лет). */
 function useTerm(onChange?: () => void) {
@@ -579,6 +596,22 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
 
       <Group icon="star" title="Подписка">
         <Row title={subscriptionText} subtitle={subscriptionSource} />
+        {!card.admin && <Row title="Пробный Pro" subtitle={trialLabel(card)} />}
+        {!card.admin && card.plan === 'FREE' && card.trialAccess === 'USED' && (
+          confirm === 'trial' ? (
+            <>
+              <Row
+                title={busy ? 'Выполняю…' : 'Подтвердить восстановление'}
+                subtitle={`Пользователь сможет один раз включить Pro на ${card.trialDays} дн. Тариф останется Free до активации.`}
+                accent
+                onClick={busy ? undefined : () => act(`/users/${card.id}/reset-trial`, 'POST')}
+              />
+              <Row title="Отмена" accent onClick={busy ? undefined : () => setConfirm(null)} />
+            </>
+          ) : (
+            <Row title="Восстановить право на пробный Pro" accent onClick={busy ? undefined : () => setConfirm('trial')} />
+          )
+        )}
         {card.recurring && <Row title="Автопродление" value="включено" />}
         {card.renewalCancelled && <Row title="Автопродление" value="выключено пользователем" />}
         {card.lastPayment && (
@@ -637,7 +670,7 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
                 ? 'Удалятся ящики, настройки и история пользователя. Действующая оплаченная подписка сохранится. Отменить это нельзя.'
                 : undefined}
         >
-          {confirm ? (
+          {confirm && confirm !== 'trial' ? (
             <>
               <Row
                 title={busy ? 'Выполняю…' : confirm === 'refund' ? 'Отозвать и вернуть' : confirm === 'revoke' ? 'Отозвать' : 'Удалить'}
@@ -651,9 +684,6 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
             </>
           ) : (
             <>
-              {card.trialRecord && (
-                <Row title="Сбросить пробный период" accent onClick={busy ? undefined : () => act(`/users/${card.id}/reset-trial`, 'POST')} />
-              )}
               {paidActive && <Row title="Отозвать подписку" danger onClick={() => setConfirm('revoke')} />}
               {paidActive && card.lastPayment && (
                 <Row title="Отозвать подписку и вернуть оплату" danger onClick={() => setConfirm('refund')} />

@@ -7,6 +7,7 @@ import io.github.lightsmit.billing.Payment
 import io.github.lightsmit.billing.Plan
 import io.github.lightsmit.billing.Subscription
 import io.github.lightsmit.billing.SubscriptionSource
+import io.github.lightsmit.billing.TrialState
 import kotlinx.coroutines.withContext
 import java.sql.ResultSet
 import java.time.Instant
@@ -94,6 +95,68 @@ class SubscriptionRepository : SubscriptionStore {
                     """.trimIndent(),
                 )
             }
+            migrateTrialState(connection)
+        }
+    }
+
+    // NULL означает старую запись. После переноса старые события больше не влияют на сброс.
+    private fun migrateTrialState(connection: java.sql.Connection) {
+        connection.autoCommit = false
+        try {
+            connection.createStatement().use { sql ->
+                val hasState = sql.executeQuery("PRAGMA table_info(subscriptions)").use { rows ->
+                    var found = false
+                    while (rows.next()) if (rows.getString("name") == "trial_state") found = true
+                    found
+                }
+                if (!hasState) sql.executeUpdate("ALTER TABLE subscriptions ADD COLUMN trial_state TEXT")
+                sql.executeUpdate("UPDATE subscriptions SET trial_state='USED' WHERE trial_state IS NULL AND source='TRIAL'")
+                val hasEvents = sql.executeQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='funnel_events'",
+                ).use { it.next() }
+                if (hasEvents) {
+                    sql.executeUpdate(
+                        """
+                        UPDATE subscriptions SET trial_state='USED'
+                        WHERE trial_state IS NULL AND EXISTS (
+                            SELECT 1 FROM funnel_events f WHERE f.user_id=subscriptions.user_id AND f.step='trial'
+                        )
+                        """.trimIndent(),
+                    )
+                }
+                sql.executeUpdate("UPDATE subscriptions SET trial_state='UNUSED' WHERE trial_state IS NULL")
+                // При замене подписки старые сроки и источник сохраняются в той же транзакции.
+                sql.executeUpdate(
+                    """
+                    CREATE TABLE IF NOT EXISTS subscription_history (
+                        id INTEGER PRIMARY KEY,
+                        user_id INTEGER NOT NULL REFERENCES subscriptions(user_id) ON DELETE CASCADE,
+                        plan TEXT NOT NULL, source TEXT NOT NULL, expires_at INTEGER,
+                        updated_at INTEGER NOT NULL, trial_state TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                sql.executeUpdate("CREATE INDEX IF NOT EXISTS subscription_history_user ON subscription_history(user_id)")
+                sql.executeUpdate(
+                    """
+                    CREATE TRIGGER IF NOT EXISTS archive_subscription
+                    BEFORE UPDATE ON subscriptions
+                    WHEN OLD.source IS NOT NEW.source OR OLD.plan IS NOT NEW.plan
+                        OR OLD.expires_at IS NOT NEW.expires_at OR OLD.trial_state IS NOT NEW.trial_state
+                    BEGIN
+                        INSERT INTO subscription_history(user_id, plan, source, expires_at, updated_at, trial_state)
+                        VALUES (OLD.user_id, OLD.plan, OLD.source, OLD.expires_at, OLD.updated_at,
+                            COALESCE(OLD.trial_state, 'UNUSED'));
+                    END
+                    """.trimIndent(),
+                )
+            }
+            connection.commit()
+        } catch (failure: Throwable) {
+            connection.rollback()
+            throw failure
+        } finally {
+            connection.autoCommit = true
         }
     }
 
@@ -111,8 +174,8 @@ class SubscriptionRepository : SubscriptionStore {
             DatabaseManager.dataSource.connection.use { connection ->
                 connection.prepareStatement(
                     """
-                    INSERT INTO subscriptions (user_id, plan, expires_at, source, charge_id, recurring, reminded_at, ended_notified_at, updated_at, renewal_cancelled)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO subscriptions (user_id, plan, expires_at, source, charge_id, recurring, reminded_at, ended_notified_at, updated_at, renewal_cancelled, trial_state)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id) DO UPDATE SET
                         plan = excluded.plan,
                         expires_at = excluded.expires_at,
@@ -122,7 +185,8 @@ class SubscriptionRepository : SubscriptionStore {
                         reminded_at = excluded.reminded_at,
                         ended_notified_at = excluded.ended_notified_at,
                         updated_at = excluded.updated_at,
-                        renewal_cancelled = excluded.renewal_cancelled
+                        renewal_cancelled = excluded.renewal_cancelled,
+                        trial_state = excluded.trial_state
                     """.trimIndent(),
                 ).use { statement ->
                     statement.setLong(1, subscription.userId)
@@ -135,6 +199,7 @@ class SubscriptionRepository : SubscriptionStore {
                     statement.setNullableLong(8, subscription.endedNotifiedAt?.toEpochMilli())
                     statement.setLong(9, subscription.updatedAt.toEpochMilli())
                     statement.setInt(10, if (subscription.renewalCancelled) 1 else 0)
+                    statement.setString(11, subscription.trialState.name)
                     statement.executeUpdate()
                 }
             }
@@ -287,6 +352,7 @@ class SubscriptionRepository : SubscriptionStore {
         endedNotifiedAt = nullableLong("ended_notified_at")?.let(Instant::ofEpochMilli),
         updatedAt = Instant.ofEpochMilli(getLong("updated_at")),
         renewalCancelled = getInt("renewal_cancelled") == 1,
+        trialState = TrialState.valueOf(getString("trial_state")),
     )
 
     private fun ResultSet.toPayment(): Payment? {

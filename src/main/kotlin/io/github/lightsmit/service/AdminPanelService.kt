@@ -5,6 +5,7 @@ import io.github.lightsmit.billing.Plan
 import io.github.lightsmit.billing.Subscription
 import io.github.lightsmit.billing.SubscriptionService
 import io.github.lightsmit.billing.SubscriptionSource
+import io.github.lightsmit.billing.TrialAccess
 import io.github.lightsmit.i18n.Lang
 import io.github.lightsmit.storage.BotUserInfo
 import io.github.lightsmit.storage.BotUserRepository
@@ -123,8 +124,10 @@ data class AdminUserCardDto(
     val lifetime: Boolean,
     val recurring: Boolean,
     val renewalCancelled: Boolean,
-    // Есть запись о пробном периоде (ее можно сбросить)
+    // Для старых версий панели флаг означает, что действие разрешено.
     val trialRecord: Boolean,
+    val trialAccess: String,
+    val trialDays: Int,
     val lastPayment: AdminPaymentDto? = null,
     val startSource: String? = null,
     val mailboxes: List<AdminMailboxDto>,
@@ -366,6 +369,7 @@ class AdminPanelService(
         if (user == null && owned.isEmpty()) return null
 
         val now = Instant.now()
+        val access = subscriptions?.trialAccess(userId) ?: TrialAccess.DISABLED
         val stored = subscriptions?.subscription(userId)
         val active = stored?.takeIf { value -> value.isActive(now) }
         val events = funnel?.events(userId).orEmpty()
@@ -387,7 +391,9 @@ class AdminPanelService(
             lifetime = active?.lifetime == true || isAdmin(userId),
             recurring = active?.recurring == true,
             renewalCancelled = active?.renewalCancelled == true,
-            trialRecord = stored?.source == SubscriptionSource.TRIAL,
+            trialRecord = access == TrialAccess.USED,
+            trialAccess = access.name,
+            trialDays = subscriptions?.config?.trialDays ?: 0,
             lastPayment = payment?.let { value ->
                 AdminPaymentDto(amount = value.amount, offer = value.offer.name, at = value.createdAt.toEpochMilli())
             },
@@ -449,9 +455,9 @@ class AdminPanelService(
     suspend fun resetTrial(userId: Long): AdminActionDto {
         val service = subscriptions ?: return AdminActionDto(BILLING_OFF)
         val message = if (service.resetTrial(userId)) {
-            "Пробный период сброшен: пользователь может включить его снова."
+            "Право на пробный Pro восстановлено. Пользователь сам выберет момент активации."
         } else {
-            "Пробного периода у пользователя нет."
+            "Восстановление сейчас недоступно. Проверьте статус пробного Pro."
         }
         return AdminActionDto(message, card(userId))
     }

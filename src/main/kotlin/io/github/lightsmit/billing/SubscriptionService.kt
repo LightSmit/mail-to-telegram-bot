@@ -2,6 +2,8 @@ package io.github.lightsmit.billing
 
 import io.github.lightsmit.storage.SubscriptionStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -117,20 +119,36 @@ class SubscriptionService(
         subscription.renewalCancelled && !subscription.recurring && subscription.chargeId != null &&
             subscription.source == SubscriptionSource.STARS && subscription.isActive(now)
 
-    /**
-     * Можно ли включить пробный период кнопкой: оплата включена, пробный режим «по кнопке»
-     * и у человека еще не было никакой подписки (ни пробной, ни выданной, ни купленной).
-     */
-    suspend fun trialAvailable(userId: Long): Boolean =
-        config.enabled && config.trialOnRequest && config.trialDays > 0 && !isAdmin(userId) && cached(userId) == null
-
-    /** Включить пробный Pro по кнопке. null - пробный период недоступен (уже был или выключен). */
-    suspend fun startTrial(userId: Long): Subscription? {
-        if (!trialAvailable(userId)) return null
-        return writeLock.withLock {
-            if (cached(userId) != null) return@withLock null
-            createTrial(userId)
+    /** Одна проверка для приложения, бота и карточки в админке. */
+    suspend fun trialAccess(userId: Long): TrialAccess {
+        if (isAdmin(userId)) return TrialAccess.ADMIN
+        val current = cached(userId)
+        if (current != null && current.isActive(clock())) {
+            return if (current.source == SubscriptionSource.TRIAL) TrialAccess.TRIAL_ACTIVE else TrialAccess.PLAN_ACTIVE
         }
+        if (!config.enabled || config.trialDays <= 0) return TrialAccess.DISABLED
+        if (!config.trialOnRequest) return TrialAccess.AUTO
+        // Подарок после покупки не должен скрывать факт оплаты.
+        if (current?.source == SubscriptionSource.STARS || current?.chargeId != null || store.countPayments(userId) > 0) {
+            return TrialAccess.PAID
+        }
+        return when {
+            current?.trialState == TrialState.USED -> TrialAccess.USED
+            current?.trialState == TrialState.RESTORED -> TrialAccess.RESTORED
+            current?.source == SubscriptionSource.REFERRAL -> TrialAccess.REWARD
+            else -> TrialAccess.AVAILABLE
+        }
+    }
+
+    suspend fun trialAvailable(userId: Long): Boolean = when (trialAccess(userId)) {
+        TrialAccess.AVAILABLE, TrialAccess.RESTORED -> true
+        else -> false
+    }
+
+    // Повторный клик и параллельная выдача тарифа не должны перезаписать подписку.
+    suspend fun startTrial(userId: Long): Subscription? = writeLock.withLock {
+        if (!trialAvailable(userId)) return@withLock null
+        createTrial(userId)
     }
 
     /** Запись о подписке (в том числе закончившейся). */
@@ -145,7 +163,10 @@ class SubscriptionService(
         return writeLock.withLock {
             val now = clock()
             val current = cached(userId)
-            val updated = extend(current, userId, plan, term, now).copy(source = source)
+            val updated = extend(current, userId, plan, term, now).copy(
+                source = source,
+                trialState = if (source == SubscriptionSource.TRIAL) TrialState.USED else current?.trialState ?: TrialState.UNUSED,
+            )
             persist(updated)
             logger.info("Subscription of user {} set to {} until {} ({})", userId, plan, updated.expiresAt ?: "forever", source)
             updated
@@ -277,6 +298,7 @@ class SubscriptionService(
                     plan = offer.plan,
                     expiresAt = if (base != null) base.expiresAt else subscriptionExpiresAt,
                     source = SubscriptionSource.STARS,
+                    trialState = current?.trialState ?: TrialState.UNUSED,
                     // Для отмены автопродления нужен идентификатор первой оплаты подписки
                     chargeId = if (firstRecurring || current?.recurring != true) chargeId else current.chargeId,
                     recurring = true,
@@ -284,7 +306,10 @@ class SubscriptionService(
                 )
             } else {
                 extend(current?.takeIf { value -> !value.recurring || !offer.recurring }, userId, offer.plan, offer.term, now)
-                    .copy(source = SubscriptionSource.STARS, chargeId = chargeId, recurring = false)
+                    .copy(
+                        source = SubscriptionSource.STARS, chargeId = chargeId, recurring = false,
+                        trialState = current?.trialState ?: TrialState.UNUSED,
+                    )
             }
 
             persist(updated)
@@ -338,18 +363,22 @@ class SubscriptionService(
 
     /** Записи о пробном периоде (действующие и закончившиеся): для /reset_trials. */
     suspend fun trialRecords(): List<Subscription> =
-        store.findAll().filter { subscription -> subscription.source == SubscriptionSource.TRIAL && !isAdmin(subscription.userId) }
+        store.findAll().filter { subscription ->
+            subscription.source == SubscriptionSource.TRIAL && subscription.trialState == TrialState.USED &&
+                !isAdmin(subscription.userId)
+        }
 
-    /**
-     * Удаляет записи о пробном периоде: человек снова на Free и может один раз включить
-     * пробный Pro кнопкой. Купленные, выданные и бессрочные подписки не трогаются.
-     * Возвращает тех, чьи записи удалены.
-     */
+    // Сохраняем прежний охват /reset_trials. Подарки и покупки команда не затрагивает.
     suspend fun resetTrials(): List<Subscription> = writeLock.withLock {
         val trials = trialRecords()
+        val now = clock()
         trials.forEach { subscription ->
-            store.delete(subscription.userId)
-            cache.remove(subscription.userId)
+            persist(
+                subscription.copy(
+                    plan = Plan.FREE, expiresAt = now, recurring = false, endedNotifiedAt = now,
+                    updatedAt = now, trialState = TrialState.RESTORED,
+                ),
+            )
         }
         logger.info("Trial records reset: {}", trials.size)
         trials
@@ -363,16 +392,12 @@ class SubscriptionService(
     /** Последняя оплата без возврата: показать в карточке перед возвратом. */
     suspend fun lastPayment(userId: Long): Payment? = store.lastPayment(userId)
 
-    /**
-     * Сбросить пробный период одному пользователю: запись о пробном Pro удаляется,
-     * человек на Free и может включить пробный период снова. false - пробного периода не было.
-     */
+    /** Вернуть одну активацию на Free. Тариф, его срок и все платежи остаются прежними. */
     suspend fun resetTrial(userId: Long): Boolean = writeLock.withLock {
-        val current = cached(userId)
-        if (current == null || current.source != SubscriptionSource.TRIAL) return@withLock false
-        store.delete(userId)
-        cache.remove(userId)
-        logger.info("Trial of user {} reset by admin", userId)
+        if (trialAccess(userId) != TrialAccess.USED) return@withLock false
+        val current = cached(userId) ?: return@withLock false
+        persist(current.copy(trialState = TrialState.RESTORED))
+        logger.info("Trial eligibility restored by admin for user {}", userId)
         true
     }
 
@@ -474,6 +499,7 @@ class SubscriptionService(
             plan = plan,
             expiresAt = expiresAt,
             source = current?.source ?: SubscriptionSource.GRANT,
+            trialState = current?.trialState ?: TrialState.UNUSED,
             chargeId = current?.chargeId,
             recurring = current?.recurring == true && samePlanActive,
             updatedAt = now,
@@ -487,7 +513,7 @@ class SubscriptionService(
         if (existing != null || !config.enabled || config.trialDays <= 0 || config.trialOnRequest) return existing
 
         return writeLock.withLock {
-            cached(userId) ?: createTrial(userId)
+            cached(userId) ?: if (store.countPayments(userId) == 0) createTrial(userId) else null
         }
     }
 
@@ -507,13 +533,17 @@ class SubscriptionService(
     }
 
     private suspend fun cached(userId: Long): Subscription? {
-        val value = cache[userId] ?: (store.find(userId) ?: NONE).also { loaded -> cache[userId] = loaded }
-        return value as? Subscription
+        cache[userId]?.let { return it as? Subscription }
+        val loaded = store.find(userId) ?: NONE
+        // Не затираем результат активации, если чтение началось до записи.
+        return (cache.putIfAbsent(userId, loaded) ?: loaded) as? Subscription
     }
 
     private suspend fun persist(subscription: Subscription) {
-        store.save(subscription)
-        cache[subscription.userId] = subscription
+        withContext(NonCancellable) {
+            store.save(subscription)
+            cache[subscription.userId] = subscription
+        }
     }
 
     private suspend fun cancelRenewalSafely(subscription: Subscription): Boolean {

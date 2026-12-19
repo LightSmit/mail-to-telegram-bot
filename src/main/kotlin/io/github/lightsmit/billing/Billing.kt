@@ -35,10 +35,13 @@ enum class SubscriptionSource {
     REFERRAL,
 }
 
-/**
- * Подписка пользователя (одна запись на человека).
- * Запись остается и после окончания срока: так видно, что пробный период уже был.
- */
+/** Состояние права на пробный период сохраняется при смене тарифа и источника. */
+enum class TrialState { UNUSED, USED, RESTORED }
+
+/** Причина доступности или недоступности кнопки в приложении и в /premium. */
+enum class TrialAccess { AVAILABLE, RESTORED, USED, TRIAL_ACTIVE, PLAN_ACTIVE, PAID, REWARD, ADMIN, DISABLED, AUTO }
+
+/** Текущая или последняя подписка пользователя. */
 data class Subscription(
     val userId: Long,
     val plan: Plan,
@@ -57,6 +60,7 @@ data class Subscription(
     // Пользователь выключил автопродление ежемесячной подписки: срок дорабатывает,
     // а до его конца продление можно включить обратно (chargeId сохраняется)
     val renewalCancelled: Boolean = false,
+    val trialState: TrialState = if (source == SubscriptionSource.TRIAL) TrialState.USED else TrialState.UNUSED,
 ) {
     val lifetime: Boolean get() = plan != Plan.FREE && expiresAt == null
 
