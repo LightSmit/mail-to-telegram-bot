@@ -192,12 +192,12 @@ class MailForwardingService(
         val silent = !vip && (quiet || currentFilters(account).silent)
 
         return try {
-            telegramControlClient.sendMessageWithButtons(chatId = chatId, text = card.text, entities = card.entities, buttons = buttons, silent = silent)
+            telegramControlClient.sendMessageWithButtons(chatId = chatId, text = card.text, entities = card.telegramEntities, buttons = buttons, silent = silent)
         } catch (exception: TelegramApiException) {
             // Группа стала супергруппой: запоминаем новый ID и отправляем туда
             val newChatId = exception.migrateToChatId ?: throw exception
             onGroupMigrated(chatId, newChatId)
-            telegramControlClient.sendMessageWithButtons(chatId = newChatId, text = card.text, entities = card.entities, buttons = buttons, silent = silent)
+            telegramControlClient.sendMessageWithButtons(chatId = newChatId, text = card.text, entities = card.telegramEntities, buttons = buttons, silent = silent)
         }
     }
 
@@ -343,7 +343,7 @@ class MailForwardingService(
                     chatId = chatId,
                     messageId = telegramMessageId,
                     text = card.text,
-                    entities = card.entities,
+                    entities = card.telegramEntities,
                     buttons = forChat(
                         summaryButtons(
                             account = account,
@@ -544,7 +544,7 @@ class MailForwardingService(
                         chatId = chatId,
                         messageId = sourceMessageId,
                         text = fullCard.text,
-                        entities = fullCard.entities,
+                        entities = fullCard.telegramEntities,
                         buttons = buttons,
                     )
 
@@ -554,6 +554,7 @@ class MailForwardingService(
                         telegramControlClient.sendLongMessageWithButtons(
                             chatId = chatId,
                             text = fullCard.text,
+                            entities = fullCard.telegramEntities,
                             buttons = buttons,
                         )
 
@@ -634,7 +635,7 @@ class MailForwardingService(
                     chatId = chatId,
                     messageId = sourceMessageId,
                     text = summaryCard.text,
-                    entities = summaryCard.entities,
+                    entities = summaryCard.telegramEntities,
                     buttons = buttons,
                 )
 
@@ -657,7 +658,7 @@ class MailForwardingService(
                     telegramControlClient.sendMessageWithButtons(
                         chatId = chatId,
                         text = summaryCard.text,
-                        entities = summaryCard.entities,
+                        entities = summaryCard.telegramEntities,
                         buttons = buttons,
                     )
 
@@ -1105,7 +1106,7 @@ class MailForwardingService(
         uidValidity: Long,
         uid: Long,
     ) = TelegramInlineButton(
-        text = text,
+        text = if (action == MailViewAction.TEXT) "📄 $text" else text,
         callbackData = MailViewCallbackCodec.encode(
             action = action,
             account = account,

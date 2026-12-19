@@ -490,8 +490,7 @@ class SubscriptionService(
         val samePlanActive = current != null && current.isActive(now) && current.plan == plan
         val expiresAt = when {
             term is GrantTerm.Forever -> null
-            samePlanActive && current?.expiresAt == null -> null
-            samePlanActive -> term.addTo(maxOf(current?.expiresAt ?: now, now))
+            samePlanActive -> current.expiresAt?.let { term.addTo(maxOf(it, now)) }
             else -> term.addTo(now)
         }
         return Subscription(

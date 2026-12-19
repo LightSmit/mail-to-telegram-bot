@@ -428,7 +428,7 @@ class AdminService(
 
         for (userId in botUsers.findReachableIds()) {
             try {
-                telegramClient.sendMessage(chatId = userId, text = text)
+                telegramClient.sendUnstyled(chatId = userId, text = text)
                 delivered++
             } catch (exception: CancellationException) {
                 throw exception

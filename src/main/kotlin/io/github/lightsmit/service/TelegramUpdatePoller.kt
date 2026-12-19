@@ -1,5 +1,6 @@
 package io.github.lightsmit.service
 
+import io.github.lightsmit.telegram.BotEmoji
 import io.github.lightsmit.billing.InvoiceLinks
 import io.github.lightsmit.billing.ReferralService
 import io.github.lightsmit.billing.SubscriptionService
@@ -376,6 +377,24 @@ class TelegramUpdatePoller(
             .takeIf { fullText.isNotEmpty() }
 
         val admin = adminService?.takeIf { service -> service.isAdmin(message.fromUserId) }
+        if (admin != null && message.chatId == message.fromUserId && command == "/emojitest") {
+            try {
+                controlClient.sendMessageWithButtons(
+                    chatId = message.chatId,
+                    text = BotEmoji.preview + "\n\nКнопки копируют номер значка.",
+                    buttons = listOf(
+                        TelegramInlineButton(text = "📎 Вложения", copyText = "05"),
+                        TelegramInlineButton(text = "↩ Ответить", copyText = "06"),
+                    ),
+                    menu = true,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Emoji preview failed: {}", e.javaClass.simpleName)
+            }
+            return
+        }
         if (admin != null && message.chatId == message.fromUserId && command == "/emoji") {
             sendPlain(message.chatId, io.github.lightsmit.telegram.emojiReport(message.text.orEmpty(), message.emojiIds))
             return
@@ -472,9 +491,10 @@ class TelegramUpdatePoller(
                     text = text,
                     buttonText = t.openApp,
                     webAppUrl = miniAppUrl,
+                    menu = true,
                 )
             } else {
-                controlClient.sendMessage(chatId = message.chatId, text = text)
+                controlClient.sendMenu(chatId = message.chatId, text = text)
             }
         } catch (exception: CancellationException) {
             throw exception
@@ -520,7 +540,7 @@ class TelegramUpdatePoller(
             "Команда не выполнена: ${exception.javaClass.simpleName}. Подробности в логе сервера."
         }
 
-        sendPlain(chatId, reply)
+        sendPlain(chatId, reply, menu = command in setOf("/admin", "/stats", "/funnel"))
         return true
     }
 
@@ -598,9 +618,9 @@ class TelegramUpdatePoller(
         sendPlain(chatId, text)
     }
 
-    private suspend fun sendPlain(chatId: Long, text: String) {
+    private suspend fun sendPlain(chatId: Long, text: String, menu: Boolean = false) {
         try {
-            controlClient.sendMessage(chatId = chatId, text = text)
+            if (menu) controlClient.sendMenu(chatId, text) else controlClient.sendMessage(chatId, text)
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -749,9 +769,9 @@ class TelegramUpdatePoller(
 
         try {
             if (buttons.isEmpty()) {
-                controlClient.sendMessage(chatId = chatId, text = text)
+                controlClient.sendMenu(chatId = chatId, text = text)
             } else {
-                controlClient.sendMessageWithButtons(chatId = chatId, text = text, buttons = buttons, perRow = 1)
+                controlClient.sendMessageWithButtons(chatId = chatId, text = text, buttons = buttons, perRow = 1, menu = true)
             }
         } catch (exception: CancellationException) {
             throw exception

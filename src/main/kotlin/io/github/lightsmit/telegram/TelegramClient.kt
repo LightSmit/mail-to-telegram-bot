@@ -116,79 +116,75 @@ class TelegramClient(
         ignoreUnknownKeys = true
     }
 
-    suspend fun sendMessage(
+    private suspend fun submitText(
         chatId: Long,
         text: String,
-    ): Long {
-        val root = executeWithRetry("sendMessage", idempotent = false) {
-            httpClient.submitForm(
-                url = "$baseUrl/sendMessage",
-                formParameters = Parameters.build {
-                    append("chat_id", chatId.toString())
-                    append("text", text)
-                    append("link_preview_options", NO_LINK_PREVIEW)
-                },
-            )
+        messageId: Long? = null,
+        buttons: List<TelegramInlineButton> = emptyList(),
+        perRow: Int = 2,
+        silent: Boolean = false,
+        entities: JsonArray? = null,
+        menu: Boolean = false,
+        forceReply: JsonObject? = null,
+    ): JsonObject {
+        val action = if (messageId == null) "sendMessage" else "editMessageText"
+        val rich = BotEmoji.decorate(text, entities, menu)
+        val plain = BotEmoji.plain(rich)
+        val custom = rich.size != plain.size || buttons.any { BotEmoji.button(it.text, true).second != null }
+        return BotEmoji.withFallback(custom) { useIcons ->
+            val spans = if (useIcons) rich else plain
+            val markup = if (buttons.isEmpty()) forceReply else createReplyMarkup(buttons, perRow, useIcons)
+            executeWithRetry(action, idempotent = messageId != null) {
+                httpClient.submitForm(
+                    url = "$baseUrl/$action",
+                    formParameters = Parameters.build {
+                        append("chat_id", chatId.toString())
+                        messageId?.let { append("message_id", it.toString()) }
+                        append("text", text)
+                        if (spans.isNotEmpty()) append("entities", spans.toString())
+                        append("link_preview_options", NO_LINK_PREVIEW)
+                        markup?.let { append("reply_markup", it.toString()) }
+                        if (silent) append("disable_notification", "true")
+                    },
+                )
+            }
         }
-
-        return extractMessageId(root)
     }
+
+    suspend fun sendMessage(chatId: Long, text: String): Long =
+        extractMessageId(submitText(chatId, text))
+
+    suspend fun sendMenu(chatId: Long, text: String): Long =
+        extractMessageId(submitText(chatId, text, menu = true))
+
+    suspend fun sendUnstyled(chatId: Long, text: String): Long =
+        extractMessageId(submitText(chatId, text, entities = JsonArray(emptyList())))
 
     suspend fun sendMessageWithButtons(
         chatId: Long,
         text: String,
         buttons: List<TelegramInlineButton>,
-        // true - сообщение придет без звука (тихие часы, сводка)
         silent: Boolean = false,
-        // Сколько кнопок в строке
         perRow: Int = 2,
         entities: JsonArray? = null,
+        menu: Boolean = false,
     ): Long {
-        require(buttons.isNotEmpty()) {
-            "At least one Telegram button is required"
-        }
-
-        val replyMarkup = createReplyMarkup(buttons, perRow)
-        val root = executeWithRetry("sendMessage", idempotent = false) {
-            httpClient.submitForm(
-                url = "$baseUrl/sendMessage",
-                formParameters = Parameters.build {
-                    append("chat_id", chatId.toString())
-                    append("text", text)
-                    entities?.let { append("entities", it.toString()) }
-                    append("link_preview_options", NO_LINK_PREVIEW)
-                    append("reply_markup", replyMarkup.toString())
-                    if (silent) append("disable_notification", "true")
-                },
-            )
-        }
-
-        return extractMessageId(root)
+        require(buttons.isNotEmpty()) { "At least one Telegram button is required" }
+        return extractMessageId(submitText(
+            chatId, text, buttons = buttons, perRow = perRow, silent = silent, entities = entities, menu = menu,
+        ))
     }
 
-    /** Сообщение, после которого Telegram сразу открывает ответ на него (поле ввода с подсказкой). */
     suspend fun sendMessageForceReply(
         chatId: Long,
         text: String,
         placeholder: String,
     ): Long {
-        val replyMarkup = buildJsonObject {
+        val markup = buildJsonObject {
             put("force_reply", true)
             put("input_field_placeholder", placeholder.take(64))
         }
-        val root = executeWithRetry("sendMessage", idempotent = false) {
-            httpClient.submitForm(
-                url = "$baseUrl/sendMessage",
-                formParameters = Parameters.build {
-                    append("chat_id", chatId.toString())
-                    append("text", text)
-                    append("link_preview_options", NO_LINK_PREVIEW)
-                    append("reply_markup", replyMarkup.toString())
-                },
-            )
-        }
-
-        return extractMessageId(root)
+        return extractMessageId(submitText(chatId, text, forceReply = markup))
     }
 
     /** Регистрирует команды бота: Telegram показывает их подсказками при вводе "/". */
@@ -260,23 +256,10 @@ class TelegramClient(
         text: String,
         buttonText: String,
         webAppUrl: String,
-    ): Long {
-        val replyMarkup = createReplyMarkup(listOf(TelegramInlineButton(text = buttonText, webAppUrl = webAppUrl)))
-
-        val root = executeWithRetry("sendMessage", idempotent = false) {
-            httpClient.submitForm(
-                url = "$baseUrl/sendMessage",
-                formParameters = Parameters.build {
-                    append("chat_id", chatId.toString())
-                    append("text", text)
-                    append("link_preview_options", NO_LINK_PREVIEW)
-                    append("reply_markup", replyMarkup.toString())
-                },
-            )
-        }
-
-        return extractMessageId(root)
-    }
+        menu: Boolean = false,
+    ): Long = sendMessageWithButtons(
+        chatId, text, listOf(TelegramInlineButton(text = buttonText, webAppUrl = webAppUrl)), menu = menu,
+    )
 
     fun fitsSingleTextMessage(
         text: String,
@@ -293,17 +276,7 @@ class TelegramClient(
             "Telegram message text exceeds the edit limit"
         }
 
-        executeWithRetry("editMessageText") {
-            httpClient.submitForm(
-                url = "$baseUrl/editMessageText",
-                formParameters = Parameters.build {
-                    append("chat_id", chatId.toString())
-                    append("message_id", messageId.toString())
-                    append("text", text)
-                    append("link_preview_options", NO_LINK_PREVIEW)
-                },
-            )
-        }
+        submitText(chatId, text, messageId = messageId)
     }
 
     suspend fun editMessageWithButtons(
@@ -321,56 +294,35 @@ class TelegramClient(
             "Telegram message text exceeds the edit limit"
         }
 
-        val replyMarkup = createReplyMarkup(buttons)
-
-        executeWithRetry("editMessageText") {
-            httpClient.submitForm(
-                url = "$baseUrl/editMessageText",
-                formParameters = Parameters.build {
-                    append("chat_id", chatId.toString())
-                    append("message_id", messageId.toString())
-                    append("text", text)
-                    entities?.let { append("entities", it.toString()) }
-                    append("link_preview_options", NO_LINK_PREVIEW)
-                    append("reply_markup", replyMarkup.toString())
-                },
-            )
-        }
+        submitText(chatId, text, messageId = messageId, buttons = buttons, entities = entities)
     }
 
     suspend fun sendLongMessage(
         chatId: Long,
         text: String,
-    ): List<Long> {
-        return splitText(text).map { part ->
-            sendMessage(
-                chatId = chatId,
-                text = part,
-            )
-        }
+    ): List<Long> = splitText(text).mapIndexed { index, part ->
+        if (index == 0) sendMessage(chatId, part) else sendUnstyled(chatId, part)
     }
 
     suspend fun sendLongMessageWithButtons(
         chatId: Long,
         text: String,
         buttons: List<TelegramInlineButton>,
+        entities: JsonArray = JsonArray(emptyList()),
     ): List<Long> {
-        val parts = splitText(text)
-            .ifEmpty { listOf("—") }
-
+        require(buttons.isNotEmpty()) { "At least one Telegram button is required" }
+        val parts = splitText(text).ifEmpty { listOf("—") }
         return parts.mapIndexed { index, part ->
-            if (index == parts.lastIndex) {
-                sendMessageWithButtons(
-                    chatId = chatId,
-                    text = part,
-                    buttons = buttons,
-                )
-            } else {
-                sendMessage(
-                    chatId = chatId,
-                    text = part,
-                )
-            }
+            // Только заголовок первой части содержит разметку. Продолжение письма произвольно.
+            val spans = if (index == 0 && text.startsWith(part)) JsonArray(entities.filter {
+                val span = it.jsonObject
+                val start = span.getValue("offset").jsonPrimitive.intOrNull ?: return@filter false
+                val length = span.getValue("length").jsonPrimitive.intOrNull ?: return@filter false
+                start >= 0 && length in 1..(part.length - start)
+            }) else JsonArray(emptyList())
+            extractMessageId(submitText(
+                chatId, part, buttons = if (index == parts.lastIndex) buttons else emptyList(), entities = spans,
+            ))
         }
     }
 
@@ -785,7 +737,8 @@ class TelegramClient(
 
     private fun createReplyMarkup(
         buttons: List<TelegramInlineButton>,
-        perRow: Int = 2,
+        perRow: Int,
+        custom: Boolean,
     ): JsonObject {
         require(perRow in 1..8) {
             "Telegram buttons per row must be between 1 and 8"
@@ -823,7 +776,9 @@ class TelegramClient(
                                 row.forEach { button ->
                                     add(
                                         buildJsonObject {
-                                            put("text", button.text)
+                                            val (label, icon) = BotEmoji.button(button.text, custom)
+                                            put("text", label)
+                                            icon?.let { put("icon_custom_emoji_id", it) }
                                             if (button.primary) put("style", "primary")
                                             button.callbackData?.let { data -> put("callback_data", data) }
                                             button.url?.let { url -> put("url", url) }

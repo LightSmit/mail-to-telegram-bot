@@ -652,7 +652,7 @@ class AdminPanelService(
         var failed = 0
         for (userId in ids) {
             try {
-                telegramClient.sendMessage(chatId = userId, text = text)
+                telegramClient.sendUnstyled(chatId = userId, text = text)
                 delivered++
             } catch (exception: CancellationException) {
                 throw exception
