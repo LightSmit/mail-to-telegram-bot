@@ -6,7 +6,7 @@ import { ChoiceMenu } from './ChoiceMenu'
 import { MailLoading } from './MailLoading'
 import { MailHtml, MailText } from './MailHtml'
 import { downloadFile, pdfPreviewSupported, shareMessage, showBackButton } from './telegram'
-import { Icon } from './ui'
+import { Avatar, Icon } from './ui'
 
 type Sort = 'new' | 'old' | 'sender';
 
@@ -21,6 +21,25 @@ export interface MailItem {
   hasAttachments: boolean;
   // Отмечено звездочкой в приложении
   starred?: boolean;
+}
+
+export function MailPreview({ item, sent = false }: { item: MailItem; sent?: boolean }) {
+  const name = sent ? item.to || '—' : displaySender(item.fromName);
+  return (
+    <>
+      <Avatar text={name} size={36} />
+      <span className="mail-summary">
+        <span className="mail-row-top">
+          <span className="mail-from">{sent && t.toPrefix}<bdi>{name}</bdi></span>
+          {item.hasAttachments && (
+            <span className="mail-clip" role="img" aria-label={t.hasAttachments}><Icon name="clip" size={15} /></span>
+          )}
+          <span className="mail-date">{formatListDate(item.date)}</span>
+        </span>
+        <span className="mail-subject" dir="auto">{displaySubject(item.subject)}</span>
+      </span>
+    </>
+  );
 }
 
 interface MailPage {
@@ -140,7 +159,7 @@ export function StarButton({ starred, onClick, disabled }: { starred: boolean; o
       disabled={disabled}
       onClick={onClick}
     >
-      {starred ? '★' : '☆'}
+      <Icon name="star" size={20} />
     </button>
   );
 }
@@ -393,14 +412,17 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
         </button>
       </div>
 
-      <input
-        type="search"
-        className="mail-search"
-        placeholder={limited ? t.proSearchPlaceholder : t.searchPlaceholder}
-        disabled={limited}
-        value={queryInput}
-        onChange={(e) => setQueryInput(e.target.value)}
-      />
+      <label className="search-field">
+        <Icon name="search" size={18} />
+        <input
+          type="search"
+          placeholder={limited ? t.proSearchPlaceholder : t.searchPlaceholder}
+          aria-label={limited ? t.proSearchPlaceholder : t.searchPlaceholder}
+          disabled={limited}
+          value={queryInput}
+          onChange={(e) => setQueryInput(e.target.value)}
+        />
+      </label>
 
       <div className="chips">
         <button type="button" className="chip" aria-pressed={unreadOnly} disabled={limited} onClick={() => { resetList(); setUnreadOnly((value) => !value); }}>
@@ -448,14 +470,7 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
             <li key={item.uid} className="mail-item">
               <StarButton starred={item.starred === true} onClick={() => toggleStar(item)} />
               <button type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => setOpenUid(item.uid)}>
-                <span className="mail-row-top">
-                  <span className="mail-from">{folder === 'sent' ? `${t.toPrefix}${item.to || '—'}` : item.fromName || t.unknownSender}</span>
-                  <span className="mail-date">{formatListDate(item.date)}</span>
-                </span>
-                <span className="mail-subject">
-                  {item.hasAttachments && <span aria-label={t.hasAttachments}>📎 </span>}
-                  {item.subject || t.noSubject}
-                </span>
+                <MailPreview item={item} sent={folder === 'sent'} />
               </button>
             </li>
           ))}

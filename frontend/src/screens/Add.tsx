@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { t } from '../i18n'
 import { CUSTOM_PROVIDER_ID, PROVIDERS, detectProvider, findProvider, providerTitle } from '../providers'
-import { Chip, Icon, ScreenHeader } from '../ui'
+import { Chip, Icon, ScreenHeader, SetupProgress } from '../ui'
 
 export type AddMode = 'forward' | 'password';
 
@@ -48,6 +48,7 @@ export function AddScreen({ forwardingEnabled, busy, onBack, onProvider, onConti
   return (
     <form className="screen" onSubmit={submit}>
       <ScreenHeader title={t.addTitle} subtitle={t.addStep1} onBack={onBack} />
+      <SetupProgress step={1} />
 
       <section className="group">
         <label htmlFor="add-email" className="group-title">{t.emailLabel}</label>

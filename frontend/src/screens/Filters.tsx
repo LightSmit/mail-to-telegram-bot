@@ -82,7 +82,9 @@ export function FiltersScreen({ account, pro, onUpgrade, onBack, onSave }: Props
 
       {sections.map((section) => (
         <section key={section.key} className={pro ? 'group' : 'group locked'}>
-          <h2 className="group-title">{section.title}</h2>
+          <h2 className="group-title">{section.title}
+            <span className="filter-total">{lists[section.key].length}</span>
+          </h2>
           <div className="group-card tokens-card">
             {lists[section.key].length > 0 ? (
               <div className="tokens">

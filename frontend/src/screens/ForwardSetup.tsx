@@ -3,7 +3,7 @@ import { t } from '../i18n'
 import { CUSTOM_PROVIDER_ID, PROVIDERS, detectProvider, findProvider, forwardSteps, providerTitle, stepKey, stepUrl } from '../providers'
 import { openLink } from '../telegram'
 import type { Account } from '../types'
-import { Chip, Icon, ScreenHeader, StatusLine } from '../ui'
+import { Chip, Icon, ScreenHeader, SetupProgress, StatusLine } from '../ui'
 
 interface Props {
   account: Account;
@@ -37,6 +37,7 @@ export function ForwardSetup({ account, onBack, onDone }: Props) {
         onBack={onBack}
       />
 
+      {!account.forwardReceived && <SetupProgress step={2} />}
       <div className="address-card">
         <span className="address-text">
           <span className="address-label">{t.yourForwardAddress}</span>

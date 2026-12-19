@@ -207,7 +207,10 @@ export function PlanScreen({ info, referral, createInvoice, onPaid, startTrial, 
 
       {referral?.enabled && referral.link && (
         <section className="group">
-          <h2 className="group-title">{t.referralTitle}</h2>
+          <h2 className="group-title">
+            <span className="section-symbol symbol-group"><Icon name="group" size={16} /></span>
+            {t.referralTitle}
+          </h2>
           <div className="group-card referral-card">
             <div className="referral-row">
               <svg width="56" height="56" viewBox="0 0 56 56" role="img" aria-label={t.referralCount(referral.towardsNext, goal)}>

@@ -1,0 +1,107 @@
+/* Shared surfaces for setup, mailbox settings, message lists and admin screens. */
+:root { --panel-radius: 21px; --panel-depth: var(--edge), 0 4px 14px #0001; }
+.screen :is(.screen-title, .screen-subtitle), .group-title, .step-body, .mailbox-address, .chip {
+  min-width: 0; overflow-wrap: anywhere;
+}
+.group-title:has(.section-symbol) { display: flex; align-items: center; gap: 9px; padding-inline: 8px; }
+.screen:not(.settings-screen) .group:not(.mailbox-stack) > .group-card, .panel-card, .onb-features, .address-card, .steps-card,
+.mail-list, .message-files, .message-body, .offer-card, .mailbox-hero {
+  min-width: 0; border-radius: var(--panel-radius); box-shadow: var(--panel-depth);
+  background: var(--sheen), var(--card);
+}
+.group:not(.mailbox-stack) .row + .row::before { right: 15px; }
+.group:not(.mailbox-stack) .row:focus-visible, .mail-list button:focus-visible,
+.steps-card button:focus-visible { outline-offset: -3px; }
+.group:not(.mailbox-stack) .row-icon, .onb-icon, .avatar:not(.avatar-add) { box-shadow: var(--edge); }
+.chip { min-height: 39px; justify-content: center; max-width: 100%; }
+.chip[aria-pressed='true'] { box-shadow: var(--edge), inset 0 0 0 1px var(--link); }
+.chip:disabled { cursor: default; }
+.search-field, .input-box {
+  box-shadow: var(--edge); background: var(--sheen), var(--card); min-height: 45px;
+  border-radius: 17px;
+}
+.search-field { border-radius: 26px; }
+.search-field > svg { flex: none; }
+.search-field:focus-within, .token-input input:focus, .field input:focus, .field textarea:focus {
+  outline: 2px solid var(--link); outline-offset: 1px;
+}
+.search-field:has(input:disabled) { opacity: .7; }
+.screen .empty, .mail-view .empty { overflow-wrap: anywhere; }
+.search-welcome { display: grid; justify-items: center; gap: 10px; padding: 26px; }
+.search-welcome svg { color: var(--glass-ink); }
+.search-group-title { overflow-wrap: anywhere; }
+.search-group-title .avatar { flex: none; }
+
+/* Two-step connection and provider instructions. */
+.setup-progress { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: -6px; }
+.setup-progress span { height: 4px; background: var(--separator); border-radius: 4px; }
+.setup-progress [data-active='true'] { background: linear-gradient(90deg, #547fea, var(--link)); }
+.onb-features { padding: 17px; gap: 0; }
+.onb-features li + li { border-top: 1px solid var(--separator); margin-top: 14px; padding-top: 14px; }
+.onb-hero svg { max-width: 100%; filter: drop-shadow(0 8px 18px #3a65c537); }
+.mode-card { background: var(--sheen), var(--card); }
+.mode-card[aria-checked='true'] { border-color: var(--link); background-image: linear-gradient(130deg,var(--tint),transparent 90%); }
+.mode-head { flex-wrap: wrap; }
+.mode-title, .mode-text { overflow-wrap: anywhere; }
+.step-body { flex: 1; align-self: center; }
+.step-num { background: var(--sheen), var(--tint); color: var(--glass-ink); box-shadow: var(--edge); }
+.step-button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.steps-card .step-button { min-height: 40px; }
+.address-value { color: var(--glass-ink); }
+.address-card .tinted { min-height: 40px; }
+.mailbox-hero { padding: 17px; background-image: radial-gradient(ellipse at 2% 20%, #5e72cf28, transparent 80%), var(--sheen); }
+.mailbox-hero .screen-title { font-size: 21px; line-height: 1.24; }
+.screen-header:has(.screen-title:empty):not(:has(.back-link)) { display: none; }
+.filter-total { margin-left: 6px; color: var(--glass-ink); }
+.tokens-card .token { background: var(--glass-fill); color: var(--glass-ink); padding-block: 2px; }
+.token-remove { width: 32px; height: 32px; }
+.token-input input, .field input, .field textarea, .time-input { font-size: 16px; }
+.token-input input { min-height: 44px; border-radius: 15px; }
+.token-input .tinted { min-height: 40px; }
+.bottom-actions.sticky { z-index: 2; }
+.sheet { border-radius: 25px 25px 0 0; box-shadow: var(--edge), 0 -12px 35px #02061720; }
+.sheet-grip { background: var(--hint); opacity: .6; }
+.offer-buttons .offer { overflow-wrap: anywhere; min-width: 0; padding-inline: 9px; }
+.referral-row > svg { flex: none; }
+.referral-row .row-title { font-weight: 550; }
+
+/* Same mail row in search and in a mailbox. */
+.mail-view .mail-head { gap: 13px; }
+.mail-item .mail-row { flex-direction: row; align-items: center; gap: 11px; padding: 14px 0 14px 14px; }
+.mail-summary { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 4px; }
+.mail-row-top { align-items: center; gap: 6px; }
+.mail-from { flex: 1; min-width: 0; }
+.mail-date { font-variant-numeric: tabular-nums; }
+.mail-clip { color: var(--hint); display: inline-flex; flex: none; }
+.mail-item .mail-subject {
+  white-space: normal; line-height: 1.35; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere;
+}
+.mail-row.unread { background: linear-gradient(90deg, var(--glass-fill), transparent); }
+.mail-row.unread .avatar { outline: 1px solid var(--link); outline-offset: 2px; }
+.mail-item .star-button { display: grid; place-items: center; min-width: 44px; padding: 0 6px; }
+.mail-item .mail-row:active, .mail-item .star-button:active { background: var(--pressed); }
+.message-file-name { min-height: 44px; overflow-wrap: anywhere; }
+.message-files .icon-button { min-width: 42px; min-height: 42px; }
+.message-body { line-height: 1.55; padding: 16px; }
+.notice, .toast { border-radius: 18px; box-shadow: var(--edge), var(--key-shadow); }
+@media (max-width: 380px) {
+  .mail-item .mail-row .avatar { display: none; }
+  .mailbox-hero { padding: 13px; gap: 11px; }
+  .mailbox-hero .screen-title { font-size: 19px; }
+  .address-card { flex-direction: column; align-items: stretch; }
+  .offer-card .offer-buttons { grid-template-columns: 1fr; }
+  .message-file { flex-wrap: wrap; }
+  .message-file-name { flex-basis: 100%; }
+  .screen .row:has(.row-chevron) { gap: 8px; padding-inline: 12px; }
+}
+@media (max-width: 345px) {
+  .input-box:has(.detected) { flex-wrap: wrap; padding-block: 10px; }
+  .input-box:has(.detected) input { flex-basis: 100%; }
+  .token-input { flex-wrap: wrap; }
+  .token-input input { flex-basis: 100%; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .group:not(.mailbox-stack) > .group-card, .mail-list, .sheet { background: var(--card); }
+}
+.star-button.on svg { fill: currentColor; }

@@ -1428,25 +1428,6 @@ button.row:active {
   color: var(--hint);
 }
 
-.mail-search {
-  width: 100%;
-  min-height: 42px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--card);
-  font-size: 16px;
-  outline: 0;
-}
-
-.mail-search:focus {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-
-.mail-search::placeholder {
-  color: var(--hint);
-}
-
 .search-hint {
   padding: 0 4px;
 }
@@ -1929,17 +1910,6 @@ button.tile:active {
   pointer-events: none;
 }
 
-.admin-user-row .row-title {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  flex-wrap: wrap;
-}
-
-.admin-user-row .badge {
-  margin-left: 6px;
-}
-
 .admin-grant {
   display: flex;
   flex-direction: column;
@@ -1976,30 +1946,6 @@ button.tile:active {
 
 .tiles-3 {
   grid-template-columns: 1fr 1fr 1fr;
-}
-
-.funnel-row {
-  align-items: center;
-}
-
-.funnel-bar {
-  display: block;
-  height: 6px;
-  margin-top: 6px;
-  border-radius: 3px;
-  background: var(--separator);
-  overflow: hidden;
-}
-
-.funnel-fill {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--link);
-}
-
-.funnel-fill-error {
-  background: var(--err);
 }
 
 .admin-link {

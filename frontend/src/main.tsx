@@ -9,6 +9,8 @@ import { startPrivacy } from './privacyLock'
 import './index.css'
 import './controls.css'
 import './details.css'
+import './surfaces.css'
+import './admin.css'
 import './controls'
 
 document.documentElement.lang = lang;

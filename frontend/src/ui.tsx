@@ -30,6 +30,14 @@ export function ScreenHeader({ title, subtitle, onBack, large = false, right }: 
   );
 }
 
+export function SetupProgress({ step }: { step: 1 | 2 }) {
+  return (
+    <div className="setup-progress" aria-hidden="true">
+      <span data-active="true" /><span data-active={step === 2} />
+    </div>
+  );
+}
+
 /** Группа строк в стиле настроек Telegram: заголовок, карточка, подпись. */
 export function Group({ title, footer, children, className, icon }: {
   icon?: IconName;
@@ -139,7 +147,7 @@ export function Avatar({ text, size = 40 }: { text: string; size?: number }) {
     for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) | 0;
     return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
   }, [text]);
-  const letter = (text.trim().charAt(0) || '@').toUpperCase();
+  const letter = (Array.from(text.trim())[0] || '@').toUpperCase();
   return (
     <span className="avatar" style={{ width: size, height: size, background: color, fontSize: size * 0.4 }} aria-hidden="true">
       {letter}
@@ -173,9 +181,14 @@ export function Notice({ kind, text, onClose }: { kind: 'info' | 'ok' | 'error';
 export type IconName =
   | 'mail' | 'star' | 'settings' | 'shield' | 'chevron-left' | 'chevron-right' | 'plus' | 'close' | 'copy'
   | 'pause' | 'list' | 'filter' | 'group' | 'lock' | 'send' | 'check' | 'key' | 'sparkle' | 'globe' | 'trash' | 'external'
-  | 'moon' | 'bell' | 'pulse' | 'search' | 'download' | 'share';
+  | 'moon' | 'bell' | 'pulse' | 'search' | 'download' | 'share'
+  | 'dashboard' | 'wallet' | 'server' | 'clip';
 
 const PATHS: Record<IconName, ReactNode> = {
+  'dashboard': <><rect x="3" y="3" width="7" height="10" rx="2" /><rect x="14" y="3" width="7" height="5" rx="2" /><rect x="3" y="17" width="7" height="4" rx="2" /><rect x="14" y="12" width="7" height="9" rx="2" /></>,
+  'wallet': <><path d="M19 8V5a1 1 0 0 0-1.2-1L5 6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2H4" /><path d="M21 12h-5a2 2 0 0 0 0 4h5" /></>,
+  'server': <><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h1M7 17.5h1" /></>,
+  'clip': <path d="m20 11-8.5 8.5a6 6 0 0 1-8.5-8.5l8-8a4 4 0 0 1 5.7 5.7l-8 8a2 2 0 0 1-2.8-2.8L13 6.8" />,
   'mail': <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M4 7l8 6 8-6" /></>,
   'star': <path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7L12 3z" />,
   'settings': <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></>,

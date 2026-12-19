@@ -95,7 +95,7 @@ export function MailboxScreen({ account, onBack, onOpenMails, onFilters, onGroup
         </button>
       )}
 
-      <Group title={t.sectionWhat} footer={t.bulkFooter}>
+      <Group icon="filter" title={t.sectionWhat} footer={t.bulkFooter}>
         <SwitchRow
           icon="pause"
           iconBg="#8A6A2B"
@@ -133,7 +133,7 @@ export function MailboxScreen({ account, onBack, onOpenMails, onFilters, onGroup
         />
       </Group>
 
-      <Group title={t.sectionWhere}>
+      <Group icon="send" title={t.sectionWhere}>
         <Row
           icon="group"
           iconBg="#2F6FB5"

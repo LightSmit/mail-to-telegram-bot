@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Request } from '../api'
-import { formatListDate, MAIL_TIMEOUT_MS, readError, setStar } from '../mailUtils'
+import { MAIL_TIMEOUT_MS, readError, setStar } from '../mailUtils'
 import { t } from '../i18n'
-import { MessageView, StarButton, type MailItem } from '../MailboxView'
+import { MailPreview, MessageView, StarButton, type MailItem } from '../MailboxView'
 import { showBackButton } from '../telegram'
 import type { Account } from '../types'
 import { Avatar, Icon, ScreenHeader } from '../ui'
@@ -234,7 +234,9 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
 
           {error && <div className="notice notice-error">{error}</div>}
 
-          {!query && !unreadOnly && <p className="empty">{t.searchAllStart}</p>}
+          {!query && !unreadOnly && <div className="empty search-welcome">
+            <Icon name="search" size={26} /><p>{t.searchAllStart}</p>
+          </div>}
           {groups && (
             <p className="mail-count">
               {found > 0 ? t.searchAllFound(found) : loading ? t.searchAllSearching : t.searchAllEmpty}
@@ -261,14 +263,7 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
                         className={item.seen ? 'mail-row' : 'mail-row unread'}
                         onClick={() => group.uidValidity != null && setOpen({ accountId: group.accountId, uid: item.uid, uidValidity: group.uidValidity })}
                       >
-                        <span className="mail-row-top">
-                          <span className="mail-from">{item.fromName || t.unknownSender}</span>
-                          <span className="mail-date">{formatListDate(item.date)}</span>
-                        </span>
-                        <span className="mail-subject">
-                          {item.hasAttachments && <span aria-label={t.hasAttachments}>📎 </span>}
-                          {item.subject || t.noSubject}
-                        </span>
+                        <MailPreview item={item} />
                       </button>
                     </li>
                   ))}

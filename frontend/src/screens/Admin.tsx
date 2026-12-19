@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { MailLoading } from '../MailLoading'
 import { errorText, request } from '../api'
 import { openTelegramLink } from '../telegram'
 import type { Notify } from '../types'
@@ -160,12 +161,12 @@ async function load<T>(path: string, notify: Notify, method: 'GET' | 'POST' | 'D
   }
 }
 
-const SECTIONS: { id: AdminSection; label: string }[] = [
-  { id: 'overview', label: 'Обзор' },
-  { id: 'users', label: 'Люди' },
-  { id: 'funnel', label: 'Воронка' },
-  { id: 'system', label: 'Система' },
-  { id: 'money', label: 'Деньги' },
+const SECTIONS: { id: AdminSection; label: string; icon: IconName }[] = [
+  { id: 'overview', icon: 'dashboard', label: 'Обзор' },
+  { id: 'users', icon: 'group', label: 'Люди' },
+  { id: 'funnel', icon: 'filter', label: 'Воронка' },
+  { id: 'system', icon: 'pulse', label: 'Система' },
+  { id: 'money', icon: 'wallet', label: 'Деньги' },
 ];
 
 /** Вкладка «Админ»: обзор, люди, воронка, система, деньги. */
@@ -186,6 +187,8 @@ export function AdminTab({ section, onSection, filter, onFilter, onOpenUser, onB
             notify={notify}
             onOpenUser={onOpenUser}
             onUsers={(value) => { onFilter(value); onSection('users'); }}
+            onFunnel={() => onSection('funnel')}
+            onSystem={() => onSection('system')}
             onBroadcast={onBroadcast}
           />
         );
@@ -200,16 +203,16 @@ export function AdminTab({ section, onSection, filter, onFilter, onOpenUser, onB
     }
   })();
   return (
-    <div className="screen">
+    <div className="screen admin-screen">
       <ScreenHeader large title="Админ" />
-      <div className="segmented admin-sections" role="tablist">
+      <div className="segmented admin-sections" role="tablist" aria-label="Разделы админки">
         {SECTIONS.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={section === item.id} onClick={() => onSection(item.id)}>
-            {item.label}
+            <Icon name={item.icon} size={17} />{item.label}
           </button>
         ))}
       </div>
-      {content}
+      <div key={section} className="admin-content">{content}</div>
     </div>
   );
 }
@@ -238,7 +241,9 @@ function Tile({ icon, label, value, note, tone, onClick }: {
     : <div className="tile">{content}</div>;
 }
 
-function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast }: {
+function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast, onFunnel, onSystem }: {
+  onFunnel: () => void;
+  onSystem: () => void;
   notify: Notify;
   onOpenUser: (id: number) => void;
   onUsers: (filter: UserFilter) => void;
@@ -250,7 +255,7 @@ function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast }: {
     load<Overview>('/overview', notify).then(setData);
   }, [notify]);
 
-  if (!data) return <p className="empty">Загружаю…</p>;
+  if (!data) return <MailLoading label="Загружаю…" />;
 
   const systemOk = data.mailboxesError === 0 && data.deadWeek === 0;
   const uptimeDays = Math.floor(data.uptimeMillis / 86_400_000);
@@ -258,23 +263,28 @@ function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast }: {
 
   return (
     <>
-      <p className="admin-period">За {data.days} дней</p>
+      <div className="admin-period">
+        <span>За {data.days} дней</span>
+        <span>Заходили за неделю · <b>{data.usersActiveWeek}</b></span>
+      </div>
       <div className="tiles">
         <Tile icon="group" label="Пользователей" value={data.usersTotal} note={`+${data.usersNew} новых`} onClick={() => onUsers('all')} />
         <Tile icon="mail"
           label="Подключили ящик"
-          value={`${percent(data.cohortConnected, data.cohort)}%`}
+          onClick={onFunnel}
+          value={data.cohort ? `${percent(data.cohortConnected, data.cohort)}%` : '—'}
           note={`${data.cohortConnected} из ${data.cohort} новых`}
         />
-        <Tile icon="star" label="Платных" value={data.paid} note={`${data.trials} на пробном Pro`} onClick={() => onUsers('paid')} />
+        <Tile icon="star" label="Pro и Business" value={data.paid} note={`${data.trials} на пробном Pro`} onClick={() => onUsers('paid')} />
         <Tile icon="pulse"
           label="Система"
-          value={systemOk ? 'Норма' : 'Ошибки'}
-          tone={systemOk ? 'ok' : 'warn'}
+          value={!systemOk ? 'Ошибки' : data.mailboxesConnecting ? 'Запуск' : data.mailboxes ? 'Норма' : '—'}
+          tone={!systemOk || data.mailboxesConnecting ? 'warn' : data.mailboxes ? 'ok' : undefined}
           note={data.mailboxesError > 0
             ? `${data.mailboxesError} ${plural(data.mailboxesError, 'ящик', 'ящика', 'ящиков')} с ошибкой`
-            : `${data.mailboxesOk} из ${data.mailboxes} ящиков работают`}
-          onClick={data.mailboxesError > 0 ? () => onUsers('errors') : undefined}
+            : data.deadWeek ? `Не доставлено за неделю · ${data.deadWeek}`
+              : `Работают ${data.mailboxesOk} из ${data.mailboxes}`}
+          onClick={data.mailboxesError > 0 ? () => onUsers('errors') : onSystem}
         />
       </div>
 
@@ -288,14 +298,14 @@ function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast }: {
             icon="group"
             iconBg="#8A6A2B"
             title={`${data.stuck} ${plural(data.stuck, 'человек', 'человека', 'человек')} не ${plural(data.stuck, 'подключил', 'подключили', 'подключили')} ящик`}
-            subtitle={data.stuckWithError > 0 ? `${data.stuckWithError} из них с ошибкой подключения` : 'Запустили бота, но до ящика не дошли'}
+            subtitle={`Новые за ${data.days} дней · с ошибкой подключения ${data.stuckWithError}`}
             chevron
-            onClick={() => onUsers('nobox')}
+            onClick={onFunnel}
           />
         </Group>
       )}
 
-      <Group title="Письма">
+      <Group icon="mail" title="Письма">
         <Row title="Доставлено за сутки" value={data.sentDay} />
         <Row title="За неделю" value={data.sentWeek} />
         <Row title="Не доставлено за неделю" value={<span className={data.deadWeek > 0 ? 'tone-text-error' : undefined}>{data.deadWeek}</span>} />
@@ -303,14 +313,14 @@ function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast }: {
       </Group>
 
       {data.billingEnabled && (
-        <Group title="Деньги">
+        <Group icon="wallet" title="Деньги">
           <Row title="Доход за 30 дней" value={`${data.revenue30} ⭐`} />
           <Row title="Всего" value={`${data.revenueTotal} ⭐`} />
         </Group>
       )}
 
       {data.events.length > 0 && (
-        <Group title="Последние события">
+        <Group icon="pulse" title="Последние события">
           {data.events.map((event) => (
             <Row
               key={`${event.userId}-${event.step}-${event.at}`}
@@ -333,7 +343,7 @@ function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast }: {
 
 const FILTERS: { id: UserFilter; label: string }[] = [
   { id: 'all', label: 'Все' },
-  { id: 'paid', label: 'Платные' },
+  { id: 'paid', label: 'Pro и Business' },
   { id: 'free', label: 'Free' },
   { id: 'nobox', label: 'Без ящика' },
   { id: 'errors', label: 'С ошибкой' },
@@ -379,41 +389,40 @@ function AdminUsers({ filter, onFilter, onOpenUser, notify }: {
         />
       </label>
 
-      <div className="chips">
+      <div className="chips people-filters" role="group" aria-label="Фильтр пользователей">
         {FILTERS.map((item) => (
           <Chip key={item.id} selected={filter === item.id} onClick={() => onFilter(item.id)}>
-            {item.label}{page?.counts[item.id] !== undefined ? ` ${page.counts[item.id]}` : ''}
+            {item.label}{page?.counts[item.id] !== undefined && <span className="chip-count">{page.counts[item.id]}</span>}
           </Chip>
         ))}
       </div>
 
-      {!page && <p className="empty">Загружаю…</p>}
+      {!page && <MailLoading label="Загружаю…" />}
       {page && page.items.length === 0 && <p className="empty">Никого не нашлось</p>}
 
       {page && page.items.length > 0 && (
-        <Group footer={page.total > page.items.length ? `Показаны ${page.items.length} из ${page.total}: уточните поиск` : undefined}>
+        <Group className="people-list" title={`Найдено · ${page.total}`} footer={page.total > page.items.length ? `Показаны ${page.items.length} из ${page.total}: уточните поиск` : undefined}>
           {page.items.map((user) => {
             const boxes = user.mailboxes === 0
               ? 'ящика нет'
               : `${user.mailboxes} ${plural(user.mailboxes, 'ящик', 'ящика', 'ящиков')}`;
-            const sub = [
-              user.username ? `@${user.username}` : String(user.id),
-              boxes,
-              user.mailboxErrors > 0 ? 'ошибка ящика' : null,
-              user.blocked ? 'заблокировал бота' : null,
-            ].filter(Boolean).join(' · ');
             return (
               <button key={user.id} type="button" className="row mailbox-row admin-user-row" onClick={() => onOpenUser(user.id)}>
                 <Avatar text={user.name} />
                 <span className="row-text">
-                  <span className="row-title">
-                    {user.name}
+                  <span className="person-heading">
+                    <bdi>{user.name}</bdi>
+                    <span className="person-time">{when(user.lastSeenAt)}</span>
+                  </span>
+                  <bdi className="row-subtitle">{user.username ? `@${user.username}` : String(user.id)}</bdi>
+                  <span className="person-tags">
                     <PlanPill plan={user.plan} trial={user.trial} />
                     {user.admin && <span className="badge">админ</span>}
+                    <span>{boxes}</span>
+                    {user.mailboxErrors > 0 && <span className="tone-text-error">ошибка ящика</span>}
+                    {user.blocked && <span className="tone-text-warn">заблокировал бота</span>}
                   </span>
-                  <span className={user.mailboxErrors > 0 ? 'row-subtitle tone-text-error' : 'row-subtitle'}>{sub}</span>
                 </span>
-                <span className="row-value">{when(user.lastSeenAt)}</span>
               </button>
             );
           })}
@@ -428,7 +437,7 @@ const TERMS: { id: string; label: string; words: string }[] = [
   { id: '1m', label: '1 мес.', words: 'на месяц' },
   { id: '3m', label: '3 мес.', words: 'на 3 месяца' },
   { id: '1y', label: '1 год', words: 'на год' },
-  { id: 'forever', label: '∞', words: 'навсегда' },
+  { id: 'forever', label: 'Навсегда', words: 'навсегда' },
   { id: 'custom', label: 'Свой', words: '' },
 ];
 
@@ -463,7 +472,7 @@ function useTerm(onChange?: () => void) {
 
   const picker = (
     <>
-      <div className="chips">
+      <div className="chips term-grid" role="group" aria-label="Срок подписки">
         {TERMS.map((item) => (
           <Chip key={item.id} selected={term === item.id} onClick={() => change(() => setTerm(item.id))}>{item.label}</Chip>
         ))}
@@ -529,7 +538,7 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
 
   if (!card) {
     return (
-      <div className="screen">
+      <div className="screen admin-screen">
         <ScreenHeader title="Пользователь" onBack={onBack} />
         <p className="empty">{missing ? 'Пользователь не найден' : 'Загружаю…'}</p>
       </div>
@@ -546,7 +555,7 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
   const subscriptionSource = card.admin ? 'админ из .env' : card.source ? SOURCE_NAMES[card.source] ?? card.source : undefined;
 
   return (
-    <div className="screen">
+    <div className="screen admin-screen">
       <ScreenHeader title="" onBack={onBack} />
 
       <div className="mailbox-hero">
@@ -568,7 +577,7 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
         </button>
       )}
 
-      <Group title="Подписка">
+      <Group icon="star" title="Подписка">
         <Row title={subscriptionText} subtitle={subscriptionSource} />
         {card.recurring && <Row title="Автопродление" value="включено" />}
         {card.renewalCancelled && <Row title="Автопродление" value="выключено пользователем" />}
@@ -579,7 +588,7 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
         <Row title="Последний визит" value={when(card.lastSeenAt)} />
       </Group>
 
-      <Group title={`Ящики: ${card.mailboxes.length}`}>
+      <Group icon="mail" title={`Ящики: ${card.mailboxes.length}`}>
         {card.mailboxes.length === 0 && <Row title="Ящиков нет" />}
         {card.mailboxes.map((box) => (
           <Row
@@ -598,9 +607,9 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
       </Group>
 
       {!card.admin && (
-        <Group title="Выдать подписку" footer={paidActive ? 'Если такой тариф уже есть, срок добавится к текущему.' : undefined}>
+        <Group icon="sparkle" title="Выдать подписку" footer={paidActive ? 'Если такой тариф уже есть, срок добавится к текущему.' : undefined}>
           <div className="admin-grant">
-            <div className="chips">
+            <div className="chips plan-choice" role="group" aria-label="Тариф">
               {(['PRO', 'BUSINESS'] as const).map((value) => (
                 <Chip key={value} selected={plan === value} onClick={() => setPlan(value)}>{PLAN_NAMES[value]}</Chip>
               ))}
@@ -656,7 +665,7 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
       )}
 
       {card.funnel.length > 0 && (
-        <Group title="Путь">
+        <Group icon="list" title="Путь">
           {card.funnel.map((event) => (
             <Row key={`${event.step}-${event.at}`} title={event.title} subtitle={event.detail ?? undefined} value={when(event.at)} />
           ))}
@@ -690,12 +699,65 @@ const ERROR_NAMES: Record<string, string> = {
   forward_limit: 'пересылка: лимит ящиков',
 };
 
-function CountsGroup({ title, counts, names }: { title: string; counts: Record<string, number>; names?: Record<string, string> }) {
-  const entries = Object.entries(counts);
-  if (entries.length === 0) return null;
+function Meter({ value, total, kind = 'normal' }: {
+  value: number; total: number; kind?: 'normal' | 'error' | 'ok';
+}) {
+  const ratio = total > 0 ? Math.max(0, Math.min(1, value / total)) : 0;
   return (
-    <Group title={title}>
-      {entries.map(([key, count]) => <Row key={key} title={names?.[key] ?? key} value={count} />)}
+    <span className={`stat-track stat-${kind}`} aria-hidden="true">
+      <span style={{ width: `${ratio * 100}%` }} />
+    </span>
+  );
+}
+
+function CountsGroup({ title, counts, names, icon }: {
+  title: string; counts: Record<string, number>; names?: Record<string, string>; icon: IconName;
+}) {
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) return null;
+  const total = entries.reduce((sum, [, count]) => sum + count, 0);
+  return (
+    <Group title={title} icon={icon}>
+      {entries.map(([key, count]) => (
+        <div className="stat-line" key={key}>
+          <div><bdi>{names?.[key] ?? key}</bdi><strong>{count}</strong></div>
+          <Meter value={count} total={total} kind={names ? 'error' : 'normal'} />
+        </div>
+      ))}
+    </Group>
+  );
+}
+
+function FunnelChart({ data }: { data: FunnelData }) {
+  const steps = data.steps.filter(step => step.key !== 'connect_error');
+  const errors = data.steps.find(step => step.key === 'connect_error')?.count ?? 0;
+  return (
+    <Group icon="filter" title={`Новые за ${data.days} дней · ${data.users}`}
+      footer="Проценты рассчитаны от всех новых пользователей в выборке. Разница показывает изменение числа людей между соседними этапами.">
+      {steps.map((step, index) => {
+        const previous = steps[index - 1];
+        const diff = previous ? step.count - previous.count : 0;
+        const compare = previous && !['trial', 'paid'].includes(step.key);
+        return (
+          <div className="stat-line funnel-step" key={step.key}>
+            <div>
+              <span>{step.title}</span>
+              <span className="stat-number">
+                {compare && diff !== 0 && <small>{diff > 0 ? '+' : '−'}{Math.abs(diff)}</small>}
+                <strong>{step.count}</strong>
+                <span>{percent(step.count, data.users)}%</span>
+              </span>
+            </div>
+            <Meter value={step.count} total={data.users} kind={step.key === 'connected' ? 'ok' : 'normal'} />
+          </div>
+        );
+      })}
+      {errors > 0 && (
+        <div className="stat-line stat-exception">
+          <div><span>Столкнулись с ошибкой</span><strong>{errors} · {percent(errors, data.users)}%</strong></div>
+          <small>Часть из них могла подключить ящик позже.</small>
+        </div>
+      )}
     </Group>
   );
 }
@@ -714,59 +776,45 @@ function AdminFunnel({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: 
     load<FunnelData>(`/funnel?${params}`, notify).then((value) => {
       if (!alive || !value) return;
       setData(value);
-      if (!source) setSources(value.sources);
+      setSources(value.sources);
     });
     return () => {
       alive = false;
     };
   }, [days, source, notify]);
 
+  const current = data?.days === days && (data.source ?? null) === source;
   const users = data?.users ?? 0;
 
   return (
     <>
-      <div className="chips">
+      <div className="chips period-picker" role="group" aria-label="Период">
         {[7, 30, 90].map((value) => (
           <Chip key={value} selected={days === value} onClick={() => setDays(value)}>{value} дней</Chip>
         ))}
       </div>
-      {Object.keys(sources).length > 1 && (
+      {(Object.keys(sources).length > 1 || source !== null) && (
         <div className="chips">
           <Chip selected={source === null} onClick={() => setSource(null)}>Все источники</Chip>
+          {source !== null && !Object.hasOwn(sources, source) && (
+            <Chip selected onClick={() => setSource(null)}>{source}<span className="chip-count">0</span></Chip>
+          )}
           {Object.entries(sources).map(([key, count]) => (
-            <Chip key={key} selected={source === key} onClick={() => setSource(key)}>{key} {count}</Chip>
+            <Chip key={key} selected={source === key} onClick={() => setSource(key)}><bdi>{key}</bdi><span className="chip-count">{count}</span></Chip>
           ))}
         </div>
       )}
 
-      {!data && <p className="empty">Загружаю…</p>}
-      {data && users === 0 && <p className="empty">За этот период новых пользователей нет</p>}
+      {!current && <MailLoading label="Загружаю…" />}
+      {current && users === 0 && <p className="empty">За этот период новых пользователей нет</p>}
 
-      {data && users > 0 && (
+      {data && current && users > 0 && (
         <>
-          <Group title={`Новые за ${data.days} дней: ${users}`} footer="Считаются только новые пользователи. Каждый шаг - сколько человек до него дошли.">
-            {data.steps.filter((step) => step.key !== 'connect_error' || step.count > 0).map((step) => {
-              const share = percent(step.count, users);
-              return (
-                <div key={step.key} className="row funnel-row">
-                  <span className="row-text">
-                    <span className="row-title">{step.title}</span>
-                    <span className="funnel-bar" aria-hidden="true">
-                      <span
-                        className={step.key === 'connect_error' ? 'funnel-fill funnel-fill-error' : 'funnel-fill'}
-                        style={{ width: `${Math.max(share, step.count > 0 ? 2 : 0)}%` }}
-                      />
-                    </span>
-                  </span>
-                  <span className="row-value">{step.count} · {share}%</span>
-                </div>
-              );
-            })}
-          </Group>
-          <CountsGroup title="Какую почту выбирали" counts={data.providers} />
-          <CountsGroup title="Ошибки подключения" counts={data.errors} names={ERROR_NAMES} />
+          <FunnelChart data={data} />
+          <CountsGroup icon="mail" title="Какую почту выбирали" counts={data.providers} />
+          <CountsGroup icon="bell" title="Ошибки подключения" counts={data.errors} names={ERROR_NAMES} />
           {data.stuck.length > 0 && (
-            <Group title={`Не подключили ящик: ${data.stuck.length}`} footer="Запустили бота больше часа назад. Нажмите, чтобы открыть карточку.">
+            <Group icon="group" title={`Не подключили ящик: ${data.stuck.length}`} footer="Запустили бота больше часа назад. Нажмите, чтобы открыть карточку.">
               {data.stuck.map((user) => (
                 <Row
                   key={user.userId}
@@ -825,13 +873,19 @@ function AdminSystem({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: 
     }
   };
 
-  if (!data) return <p className="empty">Загружаю…</p>;
+  if (!data) return <MailLoading label="Загружаю…" />;
 
   const uptimeDays = Math.floor(data.uptimeMillis / 86_400_000);
   const uptimeHours = Math.floor((data.uptimeMillis % 86_400_000) / 3_600_000);
 
   return (
     <>
+      <div className="system-summary">
+        <div className="stat-line">
+          <div><span>Работающие ящики</span><strong>{data.mailboxesOk} из {data.mailboxes}</strong></div>
+          <Meter total={data.mailboxes} value={data.mailboxesOk} kind="ok" />
+        </div>
+      </div>
       <div className="tiles tiles-3">
         <Tile icon="check" label="Работают" value={data.mailboxesOk} tone="ok" />
         <Tile icon="bell" label="С ошибкой" value={data.mailboxesError} tone={data.mailboxesError > 0 ? 'error' : undefined} />
@@ -839,7 +893,7 @@ function AdminSystem({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: 
       </div>
 
       {data.broken.length > 0 && (
-        <Group title="Ящики с ошибкой" footer="Владельцу бот уже написал. Нажмите, чтобы открыть его карточку.">
+        <Group icon="bell" title="Ящики с ошибкой" footer="Владельцу бот уже написал. Нажмите, чтобы открыть его карточку.">
           {data.broken.map((box) => (
             <Row
               key={box.accountId}
@@ -852,22 +906,22 @@ function AdminSystem({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: 
         </Group>
       )}
 
-      <Group title="Доставка писем">
+      <Group icon="send" title="Доставка писем">
         <Row title="За сутки" value={data.sentDay} />
         <Row title="За неделю" value={data.sentWeek} />
         <Row title="Не доставлено за неделю" value={<span className={data.deadWeek > 0 ? 'tone-text-error' : undefined}>{data.deadWeek}</span>} />
-        <Row title="В очереди" value={data.queued} />
+        <Row title="В очереди" value={<span className={data.queued > 0 ? 'tone-text-warn' : undefined}>{data.queued}</span>} />
         <Row title="Заблокировали бота" value={data.usersBlocked} />
       </Group>
 
-      <CountsGroup title={`Почтовые серверы: ${data.mailboxes} ящиков`} counts={data.hosts} />
+      <CountsGroup icon="globe" title={`Почтовые серверы: ${data.mailboxes} ящиков`} counts={data.hosts} />
 
-      <Group title="Сервер" footer="Бэкап базы приходит файлом в чат с ботом.">
+      <Group icon="server" title="Сервер" footer="Бэкап базы приходит файлом в чат с ботом.">
         <Row title="Без перезапуска" value={`${uptimeDays} д ${uptimeHours} ч`} />
         <Row
           title="Последний бэкап"
           subtitle={data.lastBackupBytes ? `${Math.round(data.lastBackupBytes / 1024)} КБ` : undefined}
-          value={data.lastBackupAt ? when(data.lastBackupAt) : 'еще не было'}
+          value={data.lastBackupAt ? when(data.lastBackupAt) : <span className="tone-text-warn">нет данных</span>}
         />
         <Row title={busy ? 'Делаю бэкап…' : 'Сделать бэкап сейчас'} accent onClick={busy ? undefined : backup} />
       </Group>
@@ -931,19 +985,26 @@ function AdminMoney({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: n
     }
   };
 
-  if (!data) return <p className="empty">Загружаю…</p>;
+  if (!data) return <MailLoading label="Загружаю…" />;
 
   return (
     <>
       {!data.billingEnabled && <p className="field-hint">Оплата выключена (BILLING_ENABLED=false): все пользуются Pro бесплатно.</p>}
       <div className="tiles">
-        <Tile icon="star" label="За 30 дней" value={`${data.revenue30} ⭐`} note={`всего ${data.revenueTotal} ⭐`} />
-        <Tile icon="star" label="Платных" value={data.pro + data.business} note={`Pro ${data.pro} · Business ${data.business}`} />
+        <Tile icon="wallet" label="Доход за 30 дней" value={`${data.revenue30} ⭐`} note={`всего ${data.revenueTotal} ⭐`} />
+        <Tile icon="star" label="Pro и Business" value={data.pro + data.business} note={`Пробный Pro · ${data.trials}`} />
       </div>
 
-      <Group title="Ссылка-приглашение" footer="Одноразовая: кто первым откроет и нажмет «Начать», получит подписку. Если подписка уже есть, срок добавится.">
+      {data.pro + data.business > 0 && (
+        <div className="plan-mix">
+          <div aria-hidden="true"><span style={{ width: `${100 * data.pro / (data.pro + data.business)}%` }} /></div>
+          <span>Pro · {data.pro}</span><span>Business · {data.business}</span>
+        </div>
+      )}
+
+      <Group icon="share" title="Ссылка-приглашение" footer="Одноразовая: кто первым откроет и нажмет «Начать», получит подписку. Если подписка уже есть, срок добавится.">
         <div className="admin-grant">
-          <div className="chips">
+          <div className="chips plan-choice" role="group" aria-label="Тариф">
             {(['PRO', 'BUSINESS'] as const).map((value) => (
               <Chip key={value} selected={plan === value} onClick={() => { setPlan(value); setLink(null); }}>{PLAN_NAMES[value]}</Chip>
             ))}
@@ -961,12 +1022,12 @@ function AdminMoney({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: n
         </div>
       </Group>
 
-      <Group title={`Подписки: ${data.subscriptions.length}`} footer={`На пробном Pro: ${data.trials}, навсегда: ${data.lifetime}. Админы не показаны.`}>
+      <Group className="subscriptions" icon="star" title={`Подписки: ${data.subscriptions.length}`} footer={`На пробном Pro: ${data.trials}, навсегда: ${data.lifetime}. Админы не показаны.`}>
         {data.subscriptions.length === 0 && <Row title="Действующих подписок нет" />}
         {data.subscriptions.map((item) => (
           <Row
             key={item.userId}
-            title={<>{item.name} <PlanPill plan={item.plan} trial={item.source === 'TRIAL'} /></>}
+            title={<><bdi>{item.name}</bdi> <PlanPill plan={item.plan} trial={item.source === 'TRIAL'} /></>}
             subtitle={[SOURCE_NAMES[item.source] ?? item.source, item.recurring ? 'автопродление' : null].filter(Boolean).join(' · ')}
             value={item.expiresAt ? `до ${shortDate(item.expiresAt)}` : 'навсегда'}
             onClick={() => onOpenUser(item.userId)}
@@ -975,7 +1036,7 @@ function AdminMoney({ notify, onOpenUser }: { notify: Notify; onOpenUser: (id: n
       </Group>
 
       {data.payments.length > 0 && (
-        <Group title="Последние оплаты">
+        <Group icon="wallet" title="Последние оплаты">
           {data.payments.map((item) => (
             <Row
               key={`${item.userId}-${item.at}`}
@@ -997,7 +1058,7 @@ const AUDIENCES: { id: string; label: string }[] = [
   { id: 'all', label: 'Все' },
   { id: 'mailbox', label: 'С ящиком' },
   { id: 'nobox', label: 'Без ящика' },
-  { id: 'paid', label: 'Платные' },
+  { id: 'paid', label: 'Pro и Business' },
   { id: 'trial', label: 'Пробный Pro' },
   { id: 'free', label: 'Free' },
 ];
@@ -1036,11 +1097,12 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
   const ready = text.trim().length > 0 && !busy;
 
   return (
-    <div className="screen">
+    <div className="screen admin-screen">
       <ScreenHeader title="Рассылка" subtitle="Сообщение от бота в личный чат" onBack={onBack} />
 
       <textarea
         className="admin-textarea"
+        aria-label="Текст сообщения"
         placeholder="Текст сообщения"
         value={text}
         maxLength={4000}
@@ -1048,12 +1110,19 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
       />
       <p className="field-hint">{text.length} / 4000. Отправляется как обычный текст, ссылки кликабельны.</p>
 
-      <Group title="Кому">
+      {text.trim() && (
+        <details className="broadcast-sample">
+          <summary>Предпросмотр сообщения</summary>
+          <p dir="auto">{text}</p>
+        </details>
+      )}
+
+      <Group icon="group" title="Кому">
         <div className="admin-grant">
           <div className="chips">
             {AUDIENCES.map((item) => (
               <Chip key={item.id} selected={audience === item.id} onClick={() => { setAudience(item.id); setConfirming(false); }}>
-                {item.label}{counts[item.id] !== undefined ? ` ${counts[item.id]}` : ''}
+                {item.label}{counts[item.id] !== undefined && <span className="chip-count">{counts[item.id]}</span>}
               </Chip>
             ))}
           </div>
