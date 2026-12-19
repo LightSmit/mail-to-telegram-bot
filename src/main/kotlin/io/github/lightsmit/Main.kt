@@ -87,6 +87,13 @@ fun main() = runBlocking {
         ownerChatId?.let(::add)
     }
 
+    val supportSetting = Environment.get("SUPPORT_ADMIN_ID")
+    val supportAdminId = if (supportSetting == null) {
+        adminChatIds.filter { it > 0 }.singleOrNull()
+    } else {
+        supportSetting.toLongOrNull()?.takeIf { it > 0 && it in adminChatIds }
+    }
+
     val backupHour = Environment.get("BACKUP_HOUR")?.toIntOrNull() ?: 4
     val backupKeep = Environment.get("BACKUP_KEEP")?.toIntOrNull() ?: 7
     val backupSendToAdmins = Environment.get("BACKUP_SEND_TO_ADMINS")?.lowercase() != "false"
@@ -114,7 +121,6 @@ fun main() = runBlocking {
         proYearStars = stars("PRICE_PRO_YEAR", 1_000),
         businessMonthStars = stars("PRICE_BUSINESS_MONTH", 300),
         businessYearStars = stars("PRICE_BUSINESS_YEAR", 3_000),
-        supportContact = Environment.get("SUPPORT_CONTACT")?.trim()?.takeIf(String::isNotEmpty),
     )
 
     val telegramProxyUrl = Environment.get("TELEGRAM_PROXY_URL")
@@ -532,6 +538,7 @@ fun main() = runBlocking {
             accountService = accountService,
             botUsers = botUserRepository,
             adminService = adminService,
+            supportAdminId = supportAdminId,
             userData = userDataService,
             subscriptions = subscriptionService,
             invoiceLinks = invoiceLinks,
@@ -553,13 +560,13 @@ fun main() = runBlocking {
 
         logger.info("Watched mailboxes: {}", watchedMailboxes)
         logger.info(
-            "Billing: {}, trial {} days ({}), Pro {}/{} stars, support contact: {}",
+            "Billing: {}, trial {} days ({}), Pro {}/{} stars, support relay: {}",
             if (billingConfig.enabled) "on" else "off",
             billingConfig.trialDays,
             if (billingConfig.trialOnRequest) "button" else "auto",
             billingConfig.proMonthStars,
             billingConfig.proYearStars,
-            if (billingConfig.supportContact != null) "set" else "not set",
+            if (supportAdminId != null) "on" else "off (check SUPPORT_ADMIN_ID)",
         )
         logger.info(
             "IMAP safety poll: {} s ({}), NOOP: {} s, max attachment: {} MB, Telegram proxy: {}, replies: {}",

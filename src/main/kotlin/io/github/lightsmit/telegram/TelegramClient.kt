@@ -561,12 +561,21 @@ class TelegramClient(
                 val fromUserId = from?.get("id")?.jsonPrimitive?.longOrNull
 
                 if (chatId != null && fromUserId != null) {
+                    val reply = message["reply_to_message"] as? JsonObject
+                    val original = reply?.get("text")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val body = message["text"]?.jsonPrimitive?.contentOrNull
                     messages += TelegramMessageUpdate(
                         updateId = updateId,
                         chatId = chatId,
                         chatType = chat["type"]?.jsonPrimitive?.contentOrNull,
                         fromUserId = fromUserId,
-                        text = message["text"]?.jsonPrimitive?.contentOrNull,
+                        text = body,
+                        replyToId = reply?.get("message_id")?.jsonPrimitive?.longOrNull,
+                        supportHint = original.startsWith("💬 Поддержка") || original.startsWith("💬 Support"),
+                        forwarded = message.containsKey("forward_origin"),
+                        emojiIds = if (body != null && body.trimStart().startsWith("/emoji", ignoreCase = true)) {
+                            customEmojiIds(body, message["entities"] as? JsonArray)
+                        } else emptyMap(),
                         languageCode = from["language_code"]?.jsonPrimitive?.contentOrNull,
                         username = from["username"]?.jsonPrimitive?.contentOrNull,
                         firstName = from["first_name"]?.jsonPrimitive?.contentOrNull,

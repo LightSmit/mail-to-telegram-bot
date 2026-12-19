@@ -154,8 +154,6 @@ data class BillingConfig(
     val businessYearStars: Int = 3_000,
     // Business можно купить (до 15 ящиков и пересылка в групповой чат)
     val businessOnSale: Boolean = true,
-    // Контакт для вопросов об оплате (/paysupport), например @username
-    val supportContact: String? = null,
 ) {
     fun price(offer: Offer): Int = when (offer) {
         Offer.PRO_MONTH -> proMonthStars

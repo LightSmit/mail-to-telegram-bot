@@ -344,7 +344,7 @@ All settings live in `.env` (commented in [.env.example](.env.example)).
 | `BACKUP_HOUR` / `BACKUP_KEEP` | `4` / `7` | Daily backup hour and encrypted copies kept |
 | `BACKUP_ENCRYPTION_KEY` | — | Separate random 32-byte Base64 key; required to create backups |
 | `REPLY_ENABLED` | `false` | Reply from Telegram (needs open SMTP 465/587) |
-| `SUPPORT_CONTACT` | — | Contact for payment questions |
+| `SUPPORT_ADMIN_ID` | Only private admin | Telegram ID of the admin who receives support messages. Required with multiple private admins. |
 | `TELEGRAM_PROXY_URL` | — | HTTP proxy for the Telegram Bot API only |
 
 ---
@@ -359,7 +359,8 @@ All settings live in `.env` (commented in [.env.example](.env.example)).
 | `/language` | everyone | Bot language |
 | `/premium` | everyone | Plan and payment |
 | `/referral` | everyone | Invite link and friends counter |
-| `/paysupport` | everyone | Payment questions |
+| `/support`, `/paysupport` | everyone | Reply to the bot prompt in private. The admin receives the text and your Telegram ID and replies through the bot. Text only, no forwards. Reply links expire in 7 days. |
+| `/emoji` | admins | List custom emoji IDs. Send numbered lines of custom emoji in one message. |
 | `/delete_my_data` | everyone | Delete all your data |
 | `/admin`, `/stats`, `/users`, `/subs` | admins | Statistics, users, subscriptions |
 | `/funnel`, `/stuck` | admins | New user funnel, who did not connect a mailbox |

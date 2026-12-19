@@ -115,6 +115,7 @@ data class NotificationSettingsDto(
     val quietStart: String = "23:00",
     val quietEnd: String = "08:00",
     val digestHours: Int = 0,
+    val supportBot: String? = null,
 )
 
 private fun NotificationSettings.toDto() = NotificationSettingsDto(
@@ -854,7 +855,7 @@ class ApiServer(
                             call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
                             return@get
                         }
-                        call.respond(service.get(call.attributes[UserIdKey]).toDto())
+                        call.respond(service.get(call.attributes[UserIdKey]).toDto().copy(supportBot = botUsername()))
                     }
 
                     put("/settings") {
@@ -882,7 +883,7 @@ class ApiServer(
                                 digestHours = request.digestHours,
                             ),
                         )
-                        call.respond(saved.toDto())
+                        call.respond(saved.toDto().copy(supportBot = botUsername()))
                     }
 
                     // Список писем ящика: ?folder=inbox|sent&offset=0&limit=30&q=поиск&unread=true

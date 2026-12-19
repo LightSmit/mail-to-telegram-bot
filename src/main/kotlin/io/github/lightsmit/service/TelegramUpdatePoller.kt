@@ -62,10 +62,20 @@ class TelegramUpdatePoller(
     private val funnel: FunnelService? = null,
     // Имя бота для реферальной ссылки
     private val botUsername: suspend () -> String? = { null },
+    private val supportAdminId: Long? = null,
 ) {
 
     private val logger =
         LoggerFactory.getLogger(TelegramUpdatePoller::class.java)
+
+    private val support by lazy {
+        SupportDesk(
+            operator = supportAdminId?.takeIf { it > 0 && adminService?.isAdmin(it) == true },
+            routes = io.github.lightsmit.storage.SupportRoutes(),
+            send = controlClient::sendMessage,
+            prompt = controlClient::sendMessageForceReply,
+        )
+    }
 
     private val inProgressEmails =
         ConcurrentHashMap.newKeySet<String>()
@@ -341,8 +351,7 @@ class TelegramUpdatePoller(
         }
     }
 
-    // Бот не переписывается: отвечает на команды /start, /help, /mailboxes,
-    // на остальное - короткой подсказкой. Только в личном чате.
+    // Команды и обращения обрабатываются в личном чате, у групп отдельный обработчик.
     private suspend fun handleMessage(
         message: TelegramMessageUpdate,
     ) {
@@ -367,6 +376,22 @@ class TelegramUpdatePoller(
             .takeIf { fullText.isNotEmpty() }
 
         val admin = adminService?.takeIf { service -> service.isAdmin(message.fromUserId) }
+        if (admin != null && message.chatId == message.fromUserId && command == "/emoji") {
+            sendPlain(message.chatId, io.github.lightsmit.telegram.emojiReport(message.text.orEmpty(), message.emojiIds))
+            return
+        }
+
+        // Разбираем явные ответы поддержке до обработки писем и команд администратора.
+        if (command == "/support" || command == "/paysupport" ||
+            (command == "/start" && fullText.substringAfter(' ', "").trim() == "support") ||
+            message.replyToId != null
+        ) {
+            if (support.handle(message, command, t === io.github.lightsmit.i18n.EnTexts)) {
+                replyService?.cancel(message.fromUserId)
+                return
+            }
+        }
+
         if (admin != null && command != null && handleAdminCommand(admin, message.chatId, message.fromUserId, command, fullText.removePrefix(firstToken).trim())) {
             return
         }
@@ -411,11 +436,6 @@ class TelegramUpdatePoller(
             return
         }
 
-        if (command == "/paysupport") {
-            sendPlain(message.chatId, t.billing.paySupport(subscriptions?.config?.supportContact))
-            return
-        }
-
         // Ссылка-приглашение: t.me/бот?start=vip_код приходит как "/start vip_код"
         val startArgument = fullText.removePrefix(firstToken).trim()
         if (command == "/start") {
@@ -440,7 +460,7 @@ class TelegramUpdatePoller(
                 if (subscriptions?.enabled == true) append("\n").append(t.billing.startPremiumLine)
                 if (referrals?.enabled == true) append("\n").append(t.billing.startReferralLine)
             }
-            "/help" -> t.help(replyEnabled = replyService != null)
+            "/help" -> t.help(replyEnabled = replyService != null) + "\n/support — " + t.commandSupport
             "/mailboxes" -> mailboxesText(message.fromUserId, t)
             else -> t.defaultReply
         }

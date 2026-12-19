@@ -47,7 +47,6 @@ interface BillingTexts {
     fun paymentDone(plan: Plan, expiresAt: Instant?, recurring: Boolean): String
     val paymentUnknown: String
     val billingOff: String
-    fun paySupport(contact: String?): String
 
     fun inviteActivated(plan: Plan, expiresAt: Instant?): String
     val inviteNotFound: String
@@ -176,9 +175,6 @@ object RuBillingTexts : BillingTexts {
 
     override val paymentUnknown = "Оплата получена, но не удалось понять, за какой тариф. Напишите в /paysupport, разберемся."
     override val billingOff = "Сейчас все возможности бота доступны бесплатно 🙂"
-    override fun paySupport(contact: String?) =
-        "💬 Вопросы об оплате и возвратах: " + (contact ?: "напишите владельцу бота") +
-            ".\nУкажите дату оплаты и тариф, ответим как можно скорее."
 
     override fun inviteActivated(plan: Plan, expiresAt: Instant?) =
         "🎁 Подарок активирован: тариф ${plan.title} " + (expiresAt?.let { "до ${formatDate(it)}." } ?: "навсегда.")
@@ -366,9 +362,6 @@ object EnBillingTexts : BillingTexts {
 
     override val paymentUnknown = "Payment received, but the plan could not be identified. Please write to /paysupport and we will sort it out."
     override val billingOff = "Right now everything in the bot is free 🙂"
-    override fun paySupport(contact: String?) =
-        "💬 Payment and refund questions: " + (contact ?: "contact the bot owner") +
-            ".\nPlease include the payment date and plan, we will reply as soon as possible."
 
     override fun inviteActivated(plan: Plan, expiresAt: Instant?) =
         "🎁 Gift activated: ${plan.title} " + (expiresAt?.let { "until ${formatDate(it)}." } ?: "forever.")

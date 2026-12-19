@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { t } from './i18n'
 
 export interface NotificationSettings {
+  supportBot?: string | null;
   timezone: string;
   quietEnabled: boolean;
   quietStart: string;

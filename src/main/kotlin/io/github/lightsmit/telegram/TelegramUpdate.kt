@@ -30,6 +30,10 @@ data class TelegramMessageUpdate(
     val migrateToChatId: Long? = null,
     // Сообщение отправлено от имени чата (анонимный админ группы или канал), а не от человека
     val senderChatId: Long? = null,
+    val replyToId: Long? = null,
+    val supportHint: Boolean = false,
+    val forwarded: Boolean = false,
+    val emojiIds: Map<Int, String> = emptyMap(),
 )
 
 /** Бота добавили в чат или удалили из него (my_chat_member). */

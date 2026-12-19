@@ -40,6 +40,7 @@ interface Texts {
     val commandStart: String
     val commandMailboxes: String
     val commandHelp: String
+    val commandSupport: String
     val commandLanguage: String
 
     // Выбор языка
@@ -204,6 +205,7 @@ object RuTexts : Texts {
 
         /help - подробно о том, как все работает
         /mailboxes - мои ящики и их состояние
+        /support - написать в поддержку
         /language - язык / language
     """.trimIndent()
 
@@ -235,11 +237,12 @@ object RuTexts : Texts {
         append("/delete_my_data - удалить все свои данные из бота")
     }
 
-    override val defaultReply = "Я не отвечаю на сообщения, зато пересылаю сюда новые письма 🙂\n\n" +
+    override val defaultReply = "Чтобы задать вопрос, нажмите /support 🙂\n\n" +
         "Команды: /mailboxes - мои ящики, /help - как подключить почту."
     override val commandStart = "Начать и открыть приложение"
     override val commandMailboxes = "Мои ящики и их состояние"
     override val commandHelp = "Как подключить почту"
+    override val commandSupport = "Написать в поддержку"
     override val commandLanguage = "Язык / Language"
 
     override val languageSet = "✅ Язык бота: русский. Сменить - /language"
@@ -426,6 +429,7 @@ object EnTexts : Texts {
 
         /help - how everything works
         /mailboxes - my mailboxes and their status
+        /support - contact support
         /language - language / язык
     """.trimIndent()
 
@@ -457,11 +461,12 @@ object EnTexts : Texts {
         append("/delete_my_data - delete all your data from the bot")
     }
 
-    override val defaultReply = "I don't reply to messages, but I forward your new emails here 🙂\n\n" +
+    override val defaultReply = "Use /support to ask a question 🙂\n\n" +
         "Commands: /mailboxes - my mailboxes, /help - how to connect email."
     override val commandStart = "Start and open the app"
     override val commandMailboxes = "My mailboxes and their status"
     override val commandHelp = "How to connect email"
+    override val commandSupport = "Contact support"
     override val commandLanguage = "Language / Язык"
 
     override val languageSet = "✅ Bot language: English. Change - /language"
@@ -625,6 +630,7 @@ fun botCommands(t: Texts, billingEnabled: Boolean): List<Pair<String, String>> =
     if (billingEnabled) add("premium" to t.billing.commandPremium)
     if (billingEnabled) add("referral" to t.billing.commandReferral)
     add("help" to t.commandHelp)
+    add("support" to t.commandSupport)
     add("language" to t.commandLanguage)
     if (billingEnabled) add("paysupport" to t.billing.commandPaySupport)
 }
