@@ -33,7 +33,7 @@ function down(e: PointerEvent) {
   if (!e.isPrimary || e.button !== 0 || reduced.matches) return
   release()
   const el = e.target instanceof Element ? e.target.closest<HTMLElement>(controls) : null
-  if (!el || el.closest(':disabled, [aria-disabled="true"], [inert]')) return
+  if (!el || el.closest('.tabbar, :disabled, [aria-disabled="true"], [inert]')) return
   const box = el.getBoundingClientRect()
   if (!box.width || !box.height) return
   press = { el, id: e.pointerId, box }

@@ -139,8 +139,8 @@
     scale: none !important;
     translate: none !important;
   }
-  .tab[data-contact] svg, .switch[data-contact] .switch-knob { scale: 1.09; }
-  .tab svg, .switch-knob { transition: scale .32s cubic-bezier(.18, 1.6, .35, 1), transform .2s ease; }
+  .switch[data-contact] .switch-knob { scale: 1.09; }
+  .switch-knob { transition: scale .32s cubic-bezier(.18, 1.6, .35, 1), transform .2s ease; }
 }
 @media (prefers-reduced-motion: reduce) {
   button::after, [role="button"]::after, a::after { transition: none; }
@@ -167,12 +167,20 @@
 }
 
 /* The highlight moves inside the padded track shared by three or four tabs. */
+.tabbar {
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tabbar .tab::after { content: none; }
+.tab-track[data-sliding] .tab-highlight { transition: none; }
 .tab-track { position: absolute; inset: 5px; pointer-events: none; }
 .tab-highlight {
   display: block;
   height: 100%;
   border-radius: 28px;
-  transition: transform .36s cubic-bezier(.2, .92, .23, 1.05);
+  transition: transform .25s cubic-bezier(.22, .82, .24, 1);
 }
 .tabbar .tab { position: relative; z-index: 1; }
 .tabbar .tab[aria-current='page'] { color: var(--glass-ink); font-weight: 600; }

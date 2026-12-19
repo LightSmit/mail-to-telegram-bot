@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
+import { useTabSlide } from './useTabSlide'
 import { pulse } from './feedback'
 import { initData, launchParam, showBackButton } from './telegram'
 import { lang, rememberLang, t, type Lang } from './i18n'
@@ -515,6 +516,12 @@ function App() {
   ];
   const showTabs = !top && !onboarding;
   const selectedTab = tabs.findIndex(item => item.id === tab);
+  const selectTab = (next: Tab) => {
+    if (next === tab) return;
+    pulse('change');
+    setTab(next);
+  };
+  const tabSlide = useTabSlide(showTabs ? tabs.length : 0, selectedTab, index => selectTab(tabs[index].id));
 
   return (
     <div className={showTabs ? 'tab-layout' : undefined}>
@@ -526,12 +533,12 @@ function App() {
       {notice && <Notice kind={notice.kind} text={notice.text} onClose={() => setNotice(null)} />}
 
       {showTabs && (
-        <nav className="tabbar" aria-label={t.tabMailboxes}>
+        <nav className="tabbar" aria-label={t.tabMailboxes} {...tabSlide}>
           {selectedTab >= 0 && (
             <span className="tab-track" aria-hidden="true">
               <span className="tab-highlight" style={{
                 width: `${100 / tabs.length}%`,
-                transform: `translateX(${100 * selectedTab}%)`,
+                transform: `translateX(var(--tab-preview, ${100 * selectedTab}%))`,
               }} />
             </span>
           )}
@@ -541,10 +548,7 @@ function App() {
               type="button"
               className="tab"
               aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => {
-                if (tab !== item.id) pulse('change');
-                setTab(item.id);
-              }}
+              onClick={() => selectTab(item.id)}
             >
               <Icon name={item.icon} size={24} />
               {item.label}
