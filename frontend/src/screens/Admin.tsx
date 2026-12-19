@@ -3,7 +3,7 @@ import { MailLoading } from '../MailLoading'
 import { errorText, request } from '../api'
 import { openTelegramLink } from '../telegram'
 import type { Notify } from '../types'
-import { Avatar, Chip, Group, Icon, Row, ScreenHeader, type IconName } from '../ui'
+import { Avatar, Chip, Group, Icon, Row, ScreenHeader, SwitchRow, type IconName } from '../ui'
 
 // Админ-панель. Видна только админам из .env (сервер тоже проверяет), поэтому тексты только на русском
 
@@ -1093,65 +1093,163 @@ const AUDIENCES: { id: string; label: string }[] = [
   { id: 'free', label: 'Free' },
 ];
 
-/** Рассылка: текст, аудитория, проверка на себе и отправка с подтверждением. */
+interface BroadcastInfo {
+  counts: Record<string, number>;
+  running: boolean;
+  channelUrl: string;
+  draftId?: string | null;
+  draftText?: string | null;
+  preview?: {
+    token: string;
+    audience: string;
+    button?: string | null;
+    draftId?: string | null;
+    plainText?: string | null;
+  } | null;
+}
+
+interface BroadcastResult {
+  message: string;
+  success: boolean;
+  previewToken?: string | null;
+}
+
 export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBack: () => void }) {
-  const [text, setText] = useState('');
+  const [plain, setPlain] = useState('');
+  const [info, setInfo] = useState<BroadcastInfo | null>(null);
+  const [imported, setImported] = useState(false);
+  const [button, setButton] = useState(false);
+  const [label, setLabel] = useState('Перейти в канал Mail to Telegram');
   const [audience, setAudience] = useState('all');
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [running, setRunning] = useState(false);
+  const [previewToken, setPreviewToken] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    load<{ counts: Record<string, number>; running: boolean }>('/broadcast', notify).then((value) => {
-      if (!value) return;
-      setCounts(value.counts);
-      setRunning(value.running);
+    let active = true;
+    load<BroadcastInfo>('/broadcast', notify).then((value) => {
+      if (active && value) setInfo(value);
     });
+    return () => { active = false; };
   }, [notify]);
 
-  const send = async (test: boolean) => {
-    setBusy(true);
-    const result = await load<{ message: string }>('/broadcast', notify, 'POST', { text, audience, test });
-    setBusy(false);
+  const reset = () => {
+    setPreviewToken(null);
     setConfirming(false);
+  };
+  const resume = () => {
+    const saved = info?.preview;
+    if (!saved || busy || (saved.draftId && saved.draftId !== info?.draftId)) return;
+    if (!saved.draftId) setPlain(saved.plainText ?? '');
+    setImported(!!saved.draftId);
+    setAudience(saved.audience);
+    setButton(!!saved.button);
+    if (saved.button) setLabel(saved.button);
+    setConfirming(false);
+    setPreviewToken(saved.token);
+  };
+  const refresh = async () => {
+    reset();
+    setBusy(true);
+    const value = await load<BroadcastInfo>('/broadcast', notify);
+    setBusy(false);
+    if (value) setInfo(value);
+  };
+  const text = imported ? info?.draftText ?? '' : plain;
+  const draftId = imported ? info?.draftId : undefined;
+  const counts = info?.counts ?? {};
+  const count = counts[audience] ?? 0;
+  const ready = !!info?.channelUrl && !!text.trim() && (!imported || !!draftId) &&
+    (!button || !!label.trim()) && !busy;
+  const needsTest = (imported || button) && !previewToken;
+  const canSend = ready && !info?.running && count > 0 && !needsTest;
+
+  const send = async (test: boolean) => {
+    if (!ready || (!test && (!canSend || !confirming))) return;
+    setBusy(true);
+    reset();
+    const result = await load<BroadcastResult>('/broadcast', notify, 'POST', {
+      text, audience, test, draftId,
+      channelButton: button ? label.trim() : undefined,
+      previewToken: test ? undefined : previewToken ?? undefined,
+    });
+    setBusy(false);
     if (!result) return;
+    if (!result.success) {
+      notify('error', result.message);
+      return;
+    }
     notify('ok', result.message);
-    if (!test && result.message.includes('запущена')) {
-      setRunning(true);
-      setText('');
+    if (test) {
+      setPreviewToken(result.previewToken ?? null);
+      if (info) setInfo({ ...info, preview: null });
+    } else {
+      setInfo(info ? { ...info, running: true, preview: null } : null);
+      setPlain('');
+      setImported(false);
+      setButton(false);
     }
   };
-
-  const count = counts[audience] ?? 0;
-  const ready = text.trim().length > 0 && !busy;
 
   return (
     <div className="screen admin-screen">
       <ScreenHeader title="Рассылка" subtitle="Сообщение от бота в личный чат" onBack={onBack} />
 
-      <textarea
-        className="admin-textarea"
-        aria-label="Текст сообщения"
-        placeholder="Текст сообщения"
-        value={text}
-        maxLength={4000}
-        onChange={(event) => { setText(event.target.value); setConfirming(false); }}
-      />
-      <p className="field-hint">{text.length} / 4000. Отправляется как обычный текст, ссылки кликабельны.</p>
-
-      {text.trim() && (
-        <details className="broadcast-sample">
-          <summary>Предпросмотр сообщения</summary>
-          <p dir="auto">{text}</p>
-        </details>
+      {info?.preview && !previewToken && !plain && (
+        <button type="button" className="tinted big" disabled={busy} onClick={resume}>Вернуться к проверенной версии</button>
       )}
+      <div className="chips">
+        <Chip selected={!imported} onClick={() => { if (!busy && imported) { reset(); setImported(false); } }}>Обычный текст</Chip>
+        <Chip selected={imported} onClick={() => { if (!busy && !imported) { reset(); setImported(true); } }}>Из Telegram</Chip>
+      </div>
+      {imported ? (
+        <>
+          <p className="field-hint">
+            Отправьте оформленный текст в личный чат с ботом и ответьте на него командой /draft.
+            Сохраняются выделения, ссылки и кастомные эмодзи. Черновик доступен сутки или до перезапуска бота.
+          </p>
+          <button type="button" className="tinted big" disabled={busy} onClick={refresh}>
+            {draftId ? 'Обновить черновик' : 'Загрузить черновик'}
+          </button>
+          {draftId && <div className="broadcast-sample">
+            <p dir="auto">{text}</p>
+          </div>}
+          {draftId && <p className="field-hint">Здесь показан только текст. Оформление проверьте в чате с ботом.</p>}
+        </>
+      ) : (
+        <>
+          <textarea className="admin-textarea" aria-label="Текст сообщения" placeholder="Текст сообщения"
+            value={plain} maxLength={4000} disabled={busy}
+            onChange={(event) => { setPlain(event.target.value); reset(); }} />
+          <p className="field-hint">{plain.length} / 4000. Для сохранения оформления выберите «Из Telegram».</p>
+          {plain.trim() && <details className="broadcast-sample">
+            <summary>Предпросмотр сообщения</summary>
+            <p dir="auto">{plain}</p>
+          </details>}
+        </>
+      )}
+
+      {info && !info.channelUrl && <p className="field-hint">Для отправки обновите сервер до версии 1.8.</p>}
+      <Group>
+        <SwitchRow icon="send" iconBg="#2F6FB5" title="Кнопка канала" subtitle={info?.channelUrl}
+          checked={button} disabled={busy} onChange={(value) => { setButton(value); reset(); }} />
+        {button && <div className="admin-grant">
+          <label className="field">
+            <span className="field-label">Подпись кнопки</span>
+            <input maxLength={64} value={label} disabled={busy} onChange={(event) => { setLabel(event.target.value); reset(); }} />
+          </label>
+          {label.trim() && info?.channelUrl && (
+            <button type="button" className="tinted big" onClick={() => openTelegramLink(info.channelUrl)}>{label.trim()} ↗</button>
+          )}
+        </div>}
+      </Group>
 
       <Group icon="group" title="Кому">
         <div className="admin-grant">
           <div className="chips">
             {AUDIENCES.map((item) => (
-              <Chip key={item.id} selected={audience === item.id} onClick={() => { setAudience(item.id); setConfirming(false); }}>
+              <Chip key={item.id} selected={audience === item.id}
+                onClick={() => { if (!busy && item.id !== audience) { setAudience(item.id); reset(); } }}>
                 {item.label}{counts[item.id] !== undefined && <span className="chip-count">{counts[item.id]}</span>}
               </Chip>
             ))}
@@ -1159,24 +1257,22 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
         </div>
       </Group>
 
-      {running && <p className="field-hint">Идет рассылка: новую можно запустить после ее итога.</p>}
-
+      {info?.running && <p className="field-hint">Идёт рассылка. Итог придёт в чат с ботом.</p>}
+      {(!info || info.running) && <button className="tinted big" type="button" disabled={busy} onClick={refresh}>Обновить данные</button>}
       <button type="button" className="tinted big" disabled={!ready} onClick={() => send(true)}>
         Отправить себе для проверки
       </button>
+      {previewToken && <p className="field-hint">Тест отправлен. Проверьте его в чате с ботом перед подтверждением. Проверка действует час.</p>}
+      {needsTest && ready && <p className="field-hint">Сначала отправьте эту версию себе.</p>}
 
-      <Group footer={confirming ? `Сообщение уйдет ${count} чел. Отменить отправку будет нельзя.` : 'Заблокировавшие бота не получат сообщение. Итог рассылки бот пришлет вам.'}>
-        {confirming ? (
+      <Group footer={confirming ? `Сообщение получат около ${count} чел. Отменить отправку будет нельзя.` : 'Заблокировавшие бота не получат сообщение. Итог придёт в чат.'}>
+        {confirming && canSend ? (
           <>
-            <Row title={busy ? 'Запускаю…' : `Да, отправить ${count} чел.`} danger onClick={busy ? undefined : () => send(false)} />
+            <Row title={`Да, отправить ${count} чел.`} danger onClick={() => send(false)} />
             <Row title="Отмена" accent onClick={() => setConfirming(false)} />
           </>
         ) : (
-          <Row
-            title={`Отправить ${count} чел.`}
-            accent
-            onClick={ready && !running && count > 0 ? () => setConfirming(true) : undefined}
-          />
+          <Row title={`Отправить ${count} чел.`} accent onClick={canSend ? () => setConfirming(true) : undefined} />
         )}
       </Group>
     </div>

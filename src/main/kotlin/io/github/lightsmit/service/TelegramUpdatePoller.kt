@@ -377,6 +377,26 @@ class TelegramUpdatePoller(
             .takeIf { fullText.isNotEmpty() }
 
         val admin = adminService?.takeIf { service -> service.isAdmin(message.fromUserId) }
+        if (admin != null && message.chatId == message.fromUserId && command == "/draft") {
+            val answer = if (fullText.substringAfter(' ', "").trim() == "clear") {
+                broadcastDrafts.clear(message.fromUserId)
+                "Черновик удалён."
+            } else {
+                val content = BroadcastContent.fromReply(message.draftReply, message.fromUserId)
+                if (content == null) {
+                    "Отправьте боту своё оформленное текстовое сообщение до 4000 символов. " +
+                        "Ответьте на него командой /draft. Для скрытых ссылок используйте HTTP или HTTPS. " +
+                        "Упоминания по ID не поддерживаются. Для удаления отправьте /draft clear."
+                } else {
+                    broadcastDrafts.save(message.fromUserId, content)
+                    "Черновик сохранён на 24 часа или до перезапуска бота. " +
+                        "Откройте «Админ → Рассылка → Из Telegram» и отправьте себе для проверки. " +
+                        "Для удаления отправьте /draft clear."
+                }
+            }
+            sendPlain(message.chatId, answer)
+            return
+        }
         if (admin != null && message.chatId == message.fromUserId && command == "/emojitest") {
             try {
                 controlClient.sendMessageWithButtons(
@@ -447,6 +467,25 @@ class TelegramUpdatePoller(
 
         if (command == "/language") {
             askLanguage(message.chatId)
+            return
+        }
+
+        if (command == "/news") {
+            val english = t === io.github.lightsmit.i18n.EnTexts
+            try {
+                controlClient.sendMessageWithButtons(
+                    chatId = message.chatId,
+                    text = if (english) "📣 Mail to Telegram news, updates and tips"
+                        else "📣 Новости, анонсы и советы по работе с Mail to Telegram",
+                    buttons = listOf(TelegramInlineButton(
+                        text = if (english) "Open channel" else "Открыть канал", url = NEWS_CHANNEL_URL,
+                    )),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("News link failed: {}", e.javaClass.simpleName)
+            }
             return
         }
 

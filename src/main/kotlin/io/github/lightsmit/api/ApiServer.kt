@@ -116,6 +116,7 @@ data class NotificationSettingsDto(
     val quietEnd: String = "08:00",
     val digestHours: Int = 0,
     val supportBot: String? = null,
+    val newsChannel: String? = null,
 )
 
 private fun NotificationSettings.toDto() = NotificationSettingsDto(
@@ -275,6 +276,9 @@ data class AdminBroadcastDto(
     val audience: String = "all",
     // true - только себе, посмотреть сообщение
     val test: Boolean = false,
+    val draftId: String? = null,
+    val channelButton: String? = null,
+    val previewToken: String? = null,
 )
 
 @Serializable
@@ -855,7 +859,7 @@ class ApiServer(
                             call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
                             return@get
                         }
-                        call.respond(service.get(call.attributes[UserIdKey]).toDto().copy(supportBot = botUsername()))
+                        call.respond(service.get(call.attributes[UserIdKey]).toDto().copy(supportBot = botUsername(), newsChannel = io.github.lightsmit.service.NEWS_CHANNEL_URL))
                     }
 
                     put("/settings") {
@@ -883,7 +887,7 @@ class ApiServer(
                                 digestHours = request.digestHours,
                             ),
                         )
-                        call.respond(saved.toDto().copy(supportBot = botUsername()))
+                        call.respond(saved.toDto().copy(supportBot = botUsername(), newsChannel = io.github.lightsmit.service.NEWS_CHANNEL_URL))
                     }
 
                     // Список писем ящика: ?folder=inbox|sent&offset=0&limit=30&q=поиск&unread=true
@@ -1179,14 +1183,17 @@ class ApiServer(
 
                         get("/broadcast") {
                             val panel = call.panel() ?: return@get
-                            call.respond(panel.audiences())
+                            call.respond(panel.audiences(call.attributes[UserIdKey]))
                         }
 
                         post("/broadcast") {
                             val panel = call.panel() ?: return@post
                             val body = runCatching { call.receive<AdminBroadcastDto>() }.getOrNull()
                                 ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.badRequest))
-                            call.respond(panel.broadcast(call.attributes[UserIdKey], body.text, body.audience, body.test))
+                            call.respond(panel.broadcast(
+                                call.attributes[UserIdKey], body.text, body.audience, body.test,
+                                body.draftId, body.channelButton, body.previewToken,
+                            ))
                         }
                     }
 

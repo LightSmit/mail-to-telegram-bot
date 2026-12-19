@@ -206,6 +206,7 @@ object RuTexts : Texts {
         /help - подробно о том, как все работает
         /mailboxes - мои ящики и их состояние
         /support - написать в поддержку
+        /news - новости и обновления
         /language - язык / language
     """.trimIndent()
 
@@ -430,6 +431,7 @@ object EnTexts : Texts {
         /help - how everything works
         /mailboxes - my mailboxes and their status
         /support - contact support
+        /news - news and updates
         /language - language / язык
     """.trimIndent()
 
@@ -631,6 +633,7 @@ fun botCommands(t: Texts, billingEnabled: Boolean): List<Pair<String, String>> =
     if (billingEnabled) add("referral" to t.billing.commandReferral)
     add("help" to t.commandHelp)
     add("support" to t.commandSupport)
+    add("news" to if (t === EnTexts) "News and updates" else "Новости и обновления")
     add("language" to t.commandLanguage)
     if (billingEnabled) add("paysupport" to t.billing.commandPaySupport)
 }

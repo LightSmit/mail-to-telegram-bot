@@ -233,6 +233,26 @@ data class AdminAudienceDto(
     // Получателей в каждой аудитории (без заблокировавших бота)
     val counts: Map<String, Int>,
     val running: Boolean,
+    val draftId: String?,
+    val draftText: String?,
+    val channelUrl: String,
+    val preview: BroadcastPreviewDto? = null,
+)
+
+@Serializable
+data class BroadcastPreviewDto(
+    val token: String,
+    val audience: String,
+    val button: String?,
+    val draftId: String?,
+    val plainText: String?,
+)
+
+@Serializable
+data class BroadcastResultDto(
+    val message: String,
+    val success: Boolean,
+    val previewToken: String? = null,
 )
 
 /** Результат действия администратора: текст для уведомления и обновленная карточка. */
@@ -603,56 +623,87 @@ class AdminPanelService(
     }
 
     /** Сколько человек в каждой аудитории рассылки. */
-    suspend fun audiences(): AdminAudienceDto =
-        AdminAudienceDto(counts = BROADCAST_AUDIENCES.associateWith { audience -> recipients(audience).size }, running = broadcastRunning.get())
+    suspend fun audiences(adminId: Long): AdminAudienceDto {
+        require(isAdmin(adminId))
+        val draft = broadcastDrafts.current(adminId)
+        return AdminAudienceDto(
+            counts = BROADCAST_AUDIENCES.associateWith { audience -> recipients(audience).size },
+            running = broadcastRunning.get(),
+            draftId = draft?.id,
+            draftText = draft?.content?.text,
+            channelUrl = NEWS_CHANNEL_URL,
+            preview = broadcastDrafts.lastPreview(adminId)?.let {
+                val post = it.post
+                BroadcastPreviewDto(
+                    it.token, post.audience, post.button, post.draftId,
+                    if (post.draftId == null) post.content.text else null,
+                )
+            },
+        )
+    }
 
-    /**
-     * Рассылка. test - только себе, чтобы посмотреть, как выглядит сообщение.
-     * Настоящая рассылка идет в фоне, итог бот пришлет админу.
-     */
-    suspend fun broadcast(adminId: Long, text: String, audience: String, test: Boolean): AdminActionDto {
-        val message = text.trim()
-        if (message.isEmpty()) return AdminActionDto("Напишите текст рассылки")
-        if (message.length > MAX_BROADCAST_LENGTH) return AdminActionDto("Текст длиннее $MAX_BROADCAST_LENGTH символов")
-        if (audience !in BROADCAST_AUDIENCES) return AdminActionDto("Неизвестная аудитория: $audience")
-
+    suspend fun broadcast(
+        adminId: Long, text: String, audience: String, test: Boolean,
+        draftId: String? = null, channelButton: String? = null, previewToken: String? = null,
+    ): BroadcastResultDto {
+        fun fail(reason: String) = BroadcastResultDto(reason, false)
+        if (!isAdmin(adminId)) return fail("Недостаточно прав")
+        if (audience !in BROADCAST_AUDIENCES) return fail("Неизвестная аудитория")
+        val content = if (draftId == null) BroadcastContent(text.trim()) else {
+            val draft = broadcastDrafts.current(adminId)
+            if (draft == null || draft.id != draftId || draft.content.text != text) {
+                return fail("Черновик изменился или истёк. Загрузите его заново.")
+            }
+            draft.content
+        }
+        if (content.text.isBlank()) return fail("Напишите текст рассылки")
+        if (content.text.length > MAX_BROADCAST_LENGTH) return fail("Текст длиннее $MAX_BROADCAST_LENGTH символов")
+        val label = channelButton?.trim()
+        if (label != null && (label.length !in 1..64 || label.any { it.isISOControl() })) {
+            return fail("Введите подпись кнопки от 1 до 64 символов в одну строку")
+        }
+        val post = BroadcastPost(content, audience, label, draftId)
         if (test) {
             return try {
-                telegramClient.sendMessage(chatId = adminId, text = message)
-                AdminActionDto("Пробное сообщение отправлено вам в чат с ботом.")
+                post.deliver(telegramClient, adminId)
+                BroadcastResultDto("Проверьте сообщение в чате с ботом.", true, broadcastDrafts.tested(adminId, post))
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                AdminActionDto("Telegram не принял сообщение: ${exception.message ?: exception.javaClass.simpleName}")
+                fail("Не удалось подтвердить отправку. Проверьте чат с ботом.")
             }
         }
 
-        val runner = scope ?: return AdminActionDto("Рассылка недоступна")
-        if (!broadcastRunning.compareAndSet(false, true)) return AdminActionDto("Другая рассылка еще идет. Дождитесь ее итога.")
-        val ids = recipients(audience)
-        if (ids.isEmpty()) {
-            broadcastRunning.set(false)
-            return AdminActionDto("В этой аудитории нет получателей")
-        }
-        runner.launch {
-            try {
-                val report = sendAll(ids, message)
+        val runner = scope ?: return fail("Рассылка недоступна")
+        if (!broadcastRunning.compareAndSet(false, true)) return fail("Другая рассылка ещё идёт.")
+        var started = false
+        try {
+            val ids = recipients(audience)
+            if (ids.isEmpty()) return fail("В этой аудитории нет получателей")
+            if ((draftId != null || label != null || previewToken != null) &&
+                !broadcastDrafts.consume(adminId, post, previewToken)) {
+                return fail("Проверьте актуальную версию сообщения на себе.")
+            }
+            val job = runner.launch {
+                val report = sendAll(ids, post)
                 logger.info("Broadcast by {} to {} ({}): {}", adminId, audience, ids.size, report)
                 runCatching { telegramClient.sendMessage(chatId = adminId, text = "📣 Рассылка завершена: $report.") }
-            } finally {
-                broadcastRunning.set(false)
             }
+            job.invokeOnCompletion { broadcastRunning.set(false) }
+            started = true
+            return BroadcastResultDto("Рассылка на ${ids.size} чел. запущена. Итог придёт в чат с ботом.", true)
+        } finally {
+            if (!started) broadcastRunning.set(false)
         }
-        return AdminActionDto("Рассылка на ${ids.size} чел. запущена. Итог бот пришлет вам в чат.")
     }
 
-    private suspend fun sendAll(ids: List<Long>, text: String): String {
+    private suspend fun sendAll(ids: List<Long>, post: BroadcastPost): String {
         var delivered = 0
         var blocked = 0
         var failed = 0
         for (userId in ids) {
             try {
-                telegramClient.sendUnstyled(chatId = userId, text = text)
+                post.deliver(telegramClient, userId)
                 delivered++
             } catch (exception: CancellationException) {
                 throw exception

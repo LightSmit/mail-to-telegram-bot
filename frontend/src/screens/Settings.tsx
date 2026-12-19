@@ -29,6 +29,7 @@ interface Props {
 export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteAll }: Props) {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const supportBot = settings?.supportBot;
+  const newsChannel = settings?.newsChannel;
   const [haptics, setHaptics] = useState(feedbackEnabled);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -132,6 +133,14 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
           <Switch checked={sky} onChange={onSky} label={t.animatedBg} />
         </Row>
       </Group>
+
+      {newsChannel && /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(newsChannel) && (
+        <Group>
+          <Row icon="send" iconBg="#2F6FB5" title={lang === 'ru' ? 'Новости и обновления' : 'News and updates'}
+            subtitle={lang === 'ru' ? 'Канал Mail to Telegram' : 'Mail to Telegram channel'}
+            onClick={() => openTelegramLink(newsChannel)} />
+        </Group>
+      )}
 
       <Group icon="send" title={lang === 'ru' ? 'Поддержка' : 'Support'}>
         {supportBot && /^[a-zA-Z0-9_]{5,32}$/.test(supportBot) ? (

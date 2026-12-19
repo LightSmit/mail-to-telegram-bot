@@ -160,6 +160,13 @@ class TelegramClient(
     suspend fun sendUnstyled(chatId: Long, text: String): Long =
         extractMessageId(submitText(chatId, text, entities = JsonArray(emptyList())))
 
+    internal suspend fun sendBroadcast(
+        chatId: Long,
+        text: String,
+        entities: JsonArray,
+        buttons: List<TelegramInlineButton>,
+    ): Long = extractMessageId(submitText(chatId, text, buttons = buttons, entities = entities))
+
     suspend fun sendMessageWithButtons(
         chatId: Long,
         text: String,
@@ -523,6 +530,9 @@ class TelegramClient(
                         fromUserId = fromUserId,
                         text = body,
                         replyToId = reply?.get("message_id")?.jsonPrimitive?.longOrNull,
+                        draftReply = reply?.takeIf {
+                            chatId == fromUserId && body?.trimStart()?.startsWith("/draft", ignoreCase = true) == true
+                        },
                         supportHint = original.startsWith("💬 Поддержка") || original.startsWith("💬 Support"),
                         forwarded = message.containsKey("forward_origin"),
                         emojiIds = if (body != null && body.trimStart().startsWith("/emoji", ignoreCase = true)) {

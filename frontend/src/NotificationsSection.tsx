@@ -3,6 +3,7 @@ import { t } from './i18n'
 
 export interface NotificationSettings {
   supportBot?: string | null;
+  newsChannel?: string | null;
   timezone: string;
   quietEnabled: boolean;
   quietStart: string;

@@ -34,6 +34,7 @@ data class TelegramMessageUpdate(
     val supportHint: Boolean = false,
     val forwarded: Boolean = false,
     val emojiIds: Map<Int, String> = emptyMap(),
+    val draftReply: kotlinx.serialization.json.JsonObject? = null,
 )
 
 /** Бота добавили в чат или удалили из него (my_chat_member). */
