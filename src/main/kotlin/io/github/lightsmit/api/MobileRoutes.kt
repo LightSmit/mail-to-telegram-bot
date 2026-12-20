@@ -1,5 +1,9 @@
 package io.github.lightsmit.api
 
+import io.github.lightsmit.mail.MailFolderRole
+import io.github.lightsmit.service.BrowseFailure
+import io.github.lightsmit.service.BrowseResult
+import io.github.lightsmit.service.MailBrowserService
 import io.github.lightsmit.service.MailAccountService
 import io.github.lightsmit.service.MailboxQuota
 import io.ktor.http.*
@@ -8,6 +12,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -17,7 +22,15 @@ internal data class MobileMailbox(val id: Long, val name: String, val email: Str
 @Serializable
 internal data class MobileProfile(val mailboxes: List<MobileMailbox>)
 
-internal fun Route.mobileRoutes(auth: MobileAuth, accounts: MailAccountService, quota: MailboxQuota?) {
+internal fun Route.mobileRoutes(
+    auth: MobileAuth,
+    accounts: MailAccountService,
+    quota: MailboxQuota?,
+    browser: MailBrowserService?,
+    freeLimit: Int,
+    hasPro: suspend (Long) -> Boolean,
+) {
+    val reads = Semaphore(2)
     route("/api/mobile/v1") {
         fun ApplicationCall.noCache() { response.header(HttpHeaders.CacheControl, "no-store") }
         fun ApplicationCall.bearer() = request.headers[HttpHeaders.Authorization].orEmpty()
@@ -55,6 +68,102 @@ internal fun Route.mobileRoutes(auth: MobileAuth, accounts: MailAccountService, 
                 MobileMailbox(it.id, it.name, it.username, accounts.health(it.id).status.name, it.id in overLimit)
             }))
         }
+        // A separate bearer-only path. Never accept a client-supplied owner ID.
+        suspend fun ApplicationCall.mailOwner(accountId: Long, rateLimit: Boolean = true): Long? {
+            noCache()
+            if (rateLimit && !auth.takeSessionRequest()) {
+                respond(HttpStatusCode.TooManyRequests, mapOf("error" to "slow_down")); return null
+            }
+            val owner = auth.authenticate(bearer())
+            if (owner == null) {
+                respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return null
+            }
+            if (accountGate.run(owner, "", GateInput("status")).status != "off") {
+                respond(HttpStatusCode(423, "Locked"), mapOf("error" to "account_locked")); return null
+            }
+            if (accounts.list(owner).none { it.id == accountId }) {
+                respond(HttpStatusCode.NotFound, mapOf("error" to "mailbox_not_found")); return null
+            }
+            if (accountId in quota?.overLimitIds(owner).orEmpty()) {
+                respond(HttpStatusCode.PaymentRequired, mapOf("error" to "mailbox_over_limit")); return null
+            }
+            return owner
+        }
+
+        suspend fun ApplicationCall.browseFailure(result: BrowseResult<*>) {
+            when (result) {
+                BrowseResult.MailboxNotFound, BrowseResult.MessageNotFound ->
+                    respond(HttpStatusCode.NotFound, mapOf("error" to "mail_not_found"))
+                is BrowseResult.Failed -> respond(
+                    if (result.reason == BrowseFailure.FORWARD_MODE) HttpStatusCode.UnprocessableEntity
+                    else if (result.reason == BrowseFailure.TIMEOUT) HttpStatusCode.GatewayTimeout
+                    else HttpStatusCode.BadGateway,
+                    mapOf("error" to result.reason.name.lowercase()),
+                )
+                is BrowseResult.Ok -> respond(HttpStatusCode.InternalServerError, mapOf("error" to "unexpected_result"))
+            }
+        }
+
+        get("/accounts/{id}/messages") {
+            call.noCache()
+            val accountId = call.parameters["id"]?.toLongOrNull()?.takeIf { it > 0 }
+                ?: return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_account"))
+            val owner = call.mailOwner(accountId) ?: return@get
+            val service = browser ?: return@get call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "browse_unavailable"))
+            val query = call.request.queryParameters
+            val offset = (query["offset"] ?: "0").toIntOrNull()?.takeIf { it in 0..100_000 }
+            val requested = (query["limit"] ?: "20").toIntOrNull()?.takeIf { it in 1..50 }
+            if (offset == null || requested == null || query["folder"]?.let { it != "inbox" } == true) {
+                return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_page"))
+            }
+            val pro = hasPro(owner)
+            val limit = mobileBrowseLimit(pro, freeLimit, offset, requested)
+                ?: return@get call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to "pro_required"))
+            if (!reads.tryAcquire()) return@get call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "busy"))
+            try {
+                val result = service.list(owner, accountId, MailFolderRole.INBOX, offset, limit, null, false)
+                if (call.mailOwner(accountId, rateLimit = false) == null) return@get
+                if (pro && !hasPro(owner)) return@get call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to "plan_changed"))
+                if (result is BrowseResult.Ok) {
+                    val page = result.value.toDto()
+                    call.respond(if (pro) page else page.copy(
+                        hasMore = page.hasMore && offset + page.items.size < freeLimit,
+                        limited = page.hasMore && offset + page.items.size >= freeLimit,
+                    ))
+                } else call.browseFailure(result)
+            } finally { reads.release() }
+        }
+
+        get("/accounts/{id}/messages/{uid}") {
+            call.noCache()
+            val accountId = call.parameters["id"]?.toLongOrNull()?.takeIf { it > 0 }
+                ?: return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_account"))
+            val owner = call.mailOwner(accountId) ?: return@get
+            val service = browser ?: return@get call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "browse_unavailable"))
+            val uid = call.parameters["uid"]?.toLongOrNull()?.takeIf { it > 0 }
+            val validity = call.request.queryParameters["v"]?.toLongOrNull()?.takeIf { it > 0 }
+            if (uid == null || validity == null || call.request.queryParameters["folder"]?.let { it != "inbox" } == true) {
+                return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_message"))
+            }
+            if (!reads.tryAcquire()) return@get call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "busy"))
+            try {
+                val pro = hasPro(owner)
+                // Free users cannot guess old UIDs to bypass the list limit.
+                if (!pro) {
+                    val recent = service.list(owner, accountId, MailFolderRole.INBOX, 0, freeLimit, null, false)
+                    if (recent !is BrowseResult.Ok) return@get call.browseFailure(recent)
+                    if (recent.value.uidValidity != validity || recent.value.items.none { it.uid == uid }) {
+                        return@get call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to "pro_required"))
+                    }
+                }
+                val result = service.read(owner, accountId, MailFolderRole.INBOX, validity, uid)
+                if (call.mailOwner(accountId, rateLimit = false) == null) return@get
+                if (pro && !hasPro(owner)) return@get call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to "plan_changed"))
+                if (result is BrowseResult.Ok) call.respond(result.value.toDto())
+                else call.browseFailure(result)
+            } finally { reads.release() }
+        }
+
         post("/logout") {
             call.noCache()
             if (!auth.takeSessionRequest()) {
@@ -64,4 +173,13 @@ internal fun Route.mobileRoutes(auth: MobileAuth, accounts: MailAccountService, 
             call.respond(HttpStatusCode.NoContent)
         }
     }
+}
+
+
+// Keep the mobile Free window bounded by the server's existing Mini App limit.
+internal fun mobileBrowseLimit(pro: Boolean, freeLimit: Int, offset: Int, requested: Int): Int? {
+    if (offset !in 0..100_000 || requested !in 1..50 || freeLimit !in 1..50) return null
+    if (pro) return requested
+    if (offset >= freeLimit) return null
+    return minOf(requested, freeLimit - offset)
 }

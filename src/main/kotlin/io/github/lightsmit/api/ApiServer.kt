@@ -191,7 +191,7 @@ data class MailFilesDto(
     val skipped: List<String> = emptyList(),
 )
 
-private fun MailListPage.toDto() = MailListPageDto(
+internal fun MailListPage.toDto() = MailListPageDto(
     uidValidity = uidValidity,
     total = total,
     hasMore = hasMore,
@@ -215,7 +215,7 @@ private fun MailListPage.toDto() = MailListPageDto(
     },
 )
 
-private fun MailMessageView.toDto() = MailMessageDto(
+internal fun MailMessageView.toDto() = MailMessageDto(
     uid = uid,
     from = from,
     to = to,
@@ -534,7 +534,7 @@ class ApiServer(
             }
 
             routing {
-                mobileAuth?.let { mobileRoutes(it, accountService, quota) }
+                mobileAuth?.let { mobileRoutes(it, accountService, quota, mailBrowser, FREE_BROWSE_LIMIT) { owner -> planOf(owner).hasProFeatures } }
                 // Для внешнего мониторинга (UptimeRobot и т.п.): 200 - бот работает, 503 - нет связи с Telegram.
                 // Без авторизации и без данных пользователей
                 get("/health") {
