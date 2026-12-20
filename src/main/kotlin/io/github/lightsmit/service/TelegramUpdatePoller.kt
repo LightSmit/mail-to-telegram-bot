@@ -64,6 +64,7 @@ class TelegramUpdatePoller(
     // Имя бота для реферальной ссылки
     private val botUsername: suspend () -> String? = { null },
     private val supportAdminId: Long? = null,
+    private val mobileAuth: io.github.lightsmit.api.MobileAuth? = null,
 ) {
 
     private val logger =
@@ -137,6 +138,13 @@ class TelegramUpdatePoller(
     private suspend fun handleCallbackQuery(
         update: TelegramCallbackQueryUpdate,
     ) {
+        val mobileCallback = update.data?.takeIf { it.startsWith("mobile_ok:") }
+        if (mobileCallback != null) {
+            val ok = update.chatId == update.fromUserId && update.fromUserId > 0 &&
+                mobileAuth?.confirm(mobileCallback.removePrefix("mobile_ok:"), update.fromUserId) == true
+            answerSafely(update.callbackQueryId, if (ok) "Вход подтверждён. Вернитесь в FromMail." else "Запрос недоступен.", showAlert = true)
+            return
+        }
         touchUser(update.fromUserId, update.languageCode)
         var t = textsFor(update.fromUserId, update.languageCode)
 
@@ -375,6 +383,22 @@ class TelegramUpdatePoller(
             .substringBefore('@')
             .lowercase()
             .takeIf { fullText.isNotEmpty() }
+
+        val mobileId = fullText.substringAfter(' ', "").trim().takeIf { it.startsWith("mobile_") }
+        if (command == "/start" && mobileId != null) {
+            val code = if (message.chatId == message.fromUserId && !message.forwarded)
+                mobileAuth?.prompt(mobileId.removePrefix("mobile_"), message.fromUserId) else null
+            if (code == null) {
+                sendPlain(message.chatId, "Запрос входа FromMail недоступен.")
+            } else {
+                controlClient.sendMessageWithButtons(
+                    chatId = message.chatId,
+                    text = "Вход в FromMail для iOS. Код: $code. Подтверждайте только если сами начали вход в приложении и код совпадает. Никому не пересылайте эту ссылку и не подтверждайте чужой запрос.",
+                    buttons = listOf(TelegramInlineButton(text = "Подтвердить вход", callbackData = "mobile_ok:" + mobileId.removePrefix("mobile_"))),
+                )
+            }
+            return
+        }
 
         val admin = adminService?.takeIf { service -> service.isAdmin(message.fromUserId) }
         if (admin != null && message.chatId == message.fromUserId && command == "/draft") {

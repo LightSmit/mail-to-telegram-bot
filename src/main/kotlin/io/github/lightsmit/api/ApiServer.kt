@@ -374,6 +374,7 @@ class ApiServer(
     // Чужие сайты, которым можно звать API из браузера (CORS). Пусто - только свой домен:
     // Mini App открывается с того же адреса, что и /api, CORS ему не нужен
     private val corsOrigins: List<String> = emptyList(),
+    private val mobileAuth: MobileAuth? = null,
 ) {
     // Подписанные ссылки на вложения писем
     private val fileTokens = FileTokens()
@@ -533,6 +534,7 @@ class ApiServer(
             }
 
             routing {
+                mobileAuth?.let { mobileRoutes(it, accountService, quota) }
                 // Для внешнего мониторинга (UptimeRobot и т.п.): 200 - бот работает, 503 - нет связи с Telegram.
                 // Без авторизации и без данных пользователей
                 get("/health") {

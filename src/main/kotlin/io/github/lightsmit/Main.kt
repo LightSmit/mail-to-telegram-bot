@@ -431,7 +431,11 @@ fun main() = runBlocking {
         starred = starredRepository,
     )
 
+    val mobileAuth = Environment.get("MOBILE_BETA_OWNER_ID")?.toLongOrNull()?.takeIf { it > 0 }
+        ?.let { io.github.lightsmit.api.MobileAuth(it) }
+
     val apiServer = ApiServer(
+        mobileAuth = mobileAuth,
         port = Environment.get("API_PORT")?.toIntOrNull() ?: 8080,
         botToken = telegramToken,
         accountService = accountService,
@@ -529,6 +533,7 @@ fun main() = runBlocking {
 
     try {
         val telegramUpdatePoller = TelegramUpdatePoller(
+            mobileAuth = mobileAuth,
             registry = accountRegistry,
             pollingClient = telegramPollingClient,
             controlClient = telegramControlClient,
