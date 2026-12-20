@@ -21,6 +21,17 @@ internal data class MobilePoll(val id: String, val secret: String)
 internal data class MobileMailbox(val id: Long, val name: String, val email: String, val status: String, val overLimit: Boolean)
 @Serializable
 internal data class MobileProfile(val mailboxes: List<MobileMailbox>)
+@Serializable
+internal data class MobileFlagInput(val flag: String, val value: Boolean)
+
+internal enum class MobileFlag { SEEN, STARRED }
+internal fun mobileFlag(name: String): MobileFlag? = when (name) {
+    "seen" -> MobileFlag.SEEN
+    "starred" -> MobileFlag.STARRED
+    else -> null
+}
+internal fun mobileUidAllowed(expected: Long, actual: Long, uid: Long, uids: Collection<Long>): Boolean =
+    expected > 0 && uid > 0 && expected == actual && uid in uids
 
 internal fun Route.mobileRoutes(
     auth: MobileAuth,
@@ -160,6 +171,52 @@ internal fun Route.mobileRoutes(
                 if (call.mailOwner(accountId, rateLimit = false) == null) return@get
                 if (pro && !hasPro(owner)) return@get call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to "plan_changed"))
                 if (result is BrowseResult.Ok) call.respond(result.value.toDto())
+                else call.browseFailure(result)
+            } finally { reads.release() }
+        }
+
+        // Explicit idempotent values, never toggle based on a stale client snapshot.
+        post("/accounts/{id}/messages/{uid}/flags") {
+            call.noCache()
+            val accountId = call.parameters["id"]?.toLongOrNull()?.takeIf { it > 0 }
+                ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_account"))
+            val owner = call.mailOwner(accountId) ?: return@post
+            val service = browser ?: return@post call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "browse_unavailable"))
+            val uid = call.parameters["uid"]?.toLongOrNull()?.takeIf { it > 0 }
+            val validity = call.request.queryParameters["v"]?.toLongOrNull()?.takeIf { it > 0 }
+            if (uid == null || validity == null || call.request.queryParameters["folder"]?.let { it != "inbox" } == true) {
+                return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_message"))
+            }
+            val input = try { call.receive<MobileFlagInput>() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_request"))
+            }
+            val flag = mobileFlag(input.flag)
+                ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_flag"))
+            if (!reads.tryAcquire()) return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "busy"))
+            try {
+                val pro = hasPro(owner)
+                if (!pro) {
+                    val recent = service.list(owner, accountId, MailFolderRole.INBOX, 0, freeLimit, null, false)
+                    if (recent !is BrowseResult.Ok) return@post call.browseFailure(recent)
+                    if (!mobileUidAllowed(validity, recent.value.uidValidity, uid, recent.value.items.map { it.uid })) {
+                        return@post call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to "pro_required"))
+                    }
+                }
+                // The Mini App's star store is local, so validate the UID before writing there too.
+                if (flag == MobileFlag.STARRED) {
+                    val valid = service.validateInboxUid(owner, accountId, validity, uid)
+                    if (valid !is BrowseResult.Ok) return@post call.browseFailure(valid)
+                }
+                if (call.mailOwner(accountId, rateLimit = false) == null) return@post
+                if (pro && !hasPro(owner)) return@post call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to "plan_changed"))
+                val result = when (flag) {
+                    MobileFlag.SEEN -> service.markRead(owner, accountId, validity, uid, seen = input.value)
+                    MobileFlag.STARRED -> service.star(owner, accountId, MailFolderRole.INBOX, validity, uid, input.value)
+                }
+                if (call.mailOwner(accountId, rateLimit = false) == null) return@post
+                if (result is BrowseResult.Ok) call.respond(HttpStatusCode.NoContent)
                 else call.browseFailure(result)
             } finally { reads.release() }
         }

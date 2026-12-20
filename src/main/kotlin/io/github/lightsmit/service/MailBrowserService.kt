@@ -109,6 +109,15 @@ class MailBrowserService(
         return BrowseResult.Ok(Unit)
     }
 
+    /** Validate the current inbox UID without fetching the message body or changing its flags. */
+    suspend fun validateInboxUid(ownerId: Long, accountId: Long, uidValidity: Long, uid: Long): BrowseResult<Unit> =
+        withAccount(ownerId, accountId) { account ->
+            val page = imapClient.listByUids(account, MailFolderRole.INBOX) { validity ->
+                if (validity == uidValidity) listOf(uid) else emptyList()
+            }
+            if (page.uidValidity == uidValidity && page.items.any { it.uid == uid }) Unit else null
+        }
+
     private fun folderKey(role: MailFolderRole) = role.name.lowercase()
 
     /** Вложения входящего письма во временных файлах: для скачивания из приложения. */
