@@ -12,6 +12,10 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.serialization.Serializable
 
@@ -23,6 +27,14 @@ internal data class MobileMailbox(val id: Long, val name: String, val email: Str
 internal data class MobileProfile(val mailboxes: List<MobileMailbox>)
 @Serializable
 internal data class MobileFlagInput(val flag: String, val value: Boolean)
+
+@Serializable
+internal data class MobileFileInfo(val index: Int, val name: String, val type: String, val size: Long)
+@Serializable
+internal data class MobileFiles(val items: List<MobileFileInfo>, val skipped: List<String>)
+
+internal const val MOBILE_MAX_FILE_BYTES = 25 * 1024 * 1024
+internal fun mobileFileSizeAllowed(size: Long): Boolean = size in 1L..MOBILE_MAX_FILE_BYTES.toLong()
 
 internal enum class MobileFlag { SEEN, STARRED }
 internal fun mobileFlag(name: String): MobileFlag? = when (name) {
@@ -219,6 +231,77 @@ internal fun Route.mobileRoutes(
                 if (result is BrowseResult.Ok) call.respond(HttpStatusCode.NoContent)
                 else call.browseFailure(result)
             } finally { reads.release() }
+        }
+
+        route("/accounts/{id}/messages/{uid}/files") {
+            suspend fun ApplicationCall.mobileFiles(index: Int?) {
+                noCache()
+                val accountId = parameters["id"]?.toLongOrNull()?.takeIf { it > 0 }
+                    ?: return respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_account"))
+                val owner = mailOwner(accountId) ?: return
+                val service = browser ?: return respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "browse_unavailable"))
+                val uid = parameters["uid"]?.toLongOrNull()?.takeIf { it > 0 }
+                val validity = request.queryParameters["v"]?.toLongOrNull()?.takeIf { it > 0 }
+                if (uid == null || validity == null || request.queryParameters["folder"]?.let { it != "inbox" } == true) {
+                    return respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_message"))
+                }
+                if (!reads.tryAcquire()) return respond(HttpStatusCode.TooManyRequests, mapOf("error" to "busy"))
+                try {
+                    val pro = hasPro(owner)
+                    if (!pro) {
+                        val recent = service.list(owner, accountId, MailFolderRole.INBOX, 0, freeLimit, null, false)
+                        if (recent !is BrowseResult.Ok) return browseFailure(recent)
+                        if (!mobileUidAllowed(validity, recent.value.uidValidity, uid, recent.value.items.map { it.uid })) {
+                            return respond(HttpStatusCode.PaymentRequired, mapOf("error" to "pro_required"))
+                        }
+                    }
+                    val valid = service.validateInboxUid(owner, accountId, validity, uid)
+                    if (valid !is BrowseResult.Ok) return browseFailure(valid)
+                    val result = service.files(owner, accountId, validity, uid)
+                    if (result !is BrowseResult.Ok) return browseFailure(result)
+                    if (mailOwner(accountId, rateLimit = false) == null) return
+                    if (pro && !hasPro(owner)) return respond(HttpStatusCode.PaymentRequired, mapOf("error" to "plan_changed"))
+                    if (index == null) {
+                        return respond(MobileFiles(
+                            result.value.attachments.mapIndexed { i, file ->
+                                MobileFileInfo(i, file.fileName, file.contentType, file.sizeBytes)
+                            },
+                            result.value.skippedAttachments.map { it.fileName },
+                        ))
+                    }
+                    val file = result.value.attachments.getOrNull(index)
+                        ?: return respond(HttpStatusCode.NotFound, mapOf("error" to "file_not_found"))
+                    if (!mobileFileSizeAllowed(file.sizeBytes)) {
+                        return respond(HttpStatusCode.PayloadTooLarge, mapOf("error" to "file_size"))
+                    }
+                    // No path from the client, no public signed link, never serve active content inline.
+                    val bytes = try {
+                        withContext(Dispatchers.IO) {
+                            if (!Files.isRegularFile(file.tempFile, LinkOption.NOFOLLOW_LINKS) ||
+                                !mobileFileSizeAllowed(Files.size(file.tempFile))) null
+                            else Files.newInputStream(file.tempFile, LinkOption.NOFOLLOW_LINKS).use {
+                                it.readNBytes(MOBILE_MAX_FILE_BYTES + 1)
+                            }
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                    if (bytes == null || bytes.size.toLong() != file.sizeBytes || !mobileFileSizeAllowed(bytes.size.toLong())) {
+                        return respond(HttpStatusCode.Conflict, mapOf("error" to "file_changed"))
+                    }
+                    if (mailOwner(accountId, rateLimit = false) == null) return
+                    if (pro && !hasPro(owner)) return respond(HttpStatusCode.PaymentRequired, mapOf("error" to "plan_changed"))
+                    response.header(HttpHeaders.ContentDisposition, "attachment")
+                    response.header("X-Content-Type-Options", "nosniff")
+                    response.header("Content-Security-Policy", "default-src 'none'; sandbox")
+                    respondBytes(bytes, ContentType.Application.OctetStream)
+                } finally { reads.release() }
+            }
+            get { call.mobileFiles(null) }
+            get("/{index}") {
+                val index = call.parameters["index"]?.toIntOrNull()?.takeIf { it >= 0 }
+                    ?: return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_index"))
+                call.mobileFiles(index)
+            }
         }
 
         post("/logout") {
