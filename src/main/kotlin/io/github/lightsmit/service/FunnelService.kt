@@ -4,6 +4,7 @@ import io.github.lightsmit.billing.ReferralService
 import io.github.lightsmit.billing.SubscriptionService
 import io.github.lightsmit.storage.FunnelEvent
 import io.github.lightsmit.storage.FunnelStore
+import io.github.lightsmit.storage.PromotionPlacement
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import java.time.Duration
@@ -88,17 +89,35 @@ class FunnelService(
         }
     }
 
+    suspend fun recordPromotion(userId: Long, placement: PromotionPlacement, action: String) {
+        if (userId in excludedIds || action !in setOf("view", "click") || (action == "view" && !placement.card)) return
+        // A click proves that a card was seen, including browsers without IntersectionObserver.
+        val steps = when {
+            action == "view" -> listOf(placement.viewStep)
+            placement.card -> listOf(placement.viewStep, placement.clickStep)
+            else -> listOf(placement.clickStep)
+        }
+        for (step in steps) {
+            val key = "$userId:$step"
+            if (key in recorded) continue
+            safely(null) {
+                store.insert(FunnelEvent(userId, step, null, clock()))
+                recorded.add(key)
+            }
+        }
+    }
+
     suspend fun forget(userId: Long) {
         safely(null) { store.deleteUser(userId) }
         recorded.removeIf { key -> key.startsWith("$userId:") }
     }
 
     /** Шаги пользователя по порядку (с подробностями): для карточки в админ-панели. */
-    suspend fun events(userId: Long): List<FunnelEvent> = store.eventsOf(userId)
+    suspend fun events(userId: Long): List<FunnelEvent> = store.eventsOf(userId).filter { !it.step.startsWith("promo_") }
 
     /** Последние события новых пользователей (без админов): для обзора в админ-панели. */
     suspend fun recentEvents(limit: Int): List<FunnelEvent> =
-        store.recent(limit * 2).filter { event -> event.userId !in excludedIds }.take(limit)
+        store.recent(limit * 2).filter { event -> event.userId !in excludedIds && !event.step.startsWith("promo_") }.take(limit)
 
     suspend fun report(days: Int, source: String? = null): FunnelReport {
         val cohort = cohort(days)

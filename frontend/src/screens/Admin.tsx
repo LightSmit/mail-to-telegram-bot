@@ -731,7 +731,20 @@ interface AnalyticsData {
   trial: { users: number; paid: number };
   sources: { source: string; users: number; connected: number; paid: number }[];
   providers: Record<string, number>;
+  promotions?: { placement: string; target: string; shown: number | null; clicks: number; trials: number; purchases: number }[];
 }
+
+const PROMOTION_LABELS: Record<string, string> = {
+  home_pro: 'Карточка Pro',
+  home_trial: 'Карточка пробного периода',
+  home_business: 'Карточка Business',
+  limit_pro: 'Лимит ящиков → Pro',
+  limit_business: 'Лимит ящиков → Business',
+  search: 'Поиск → Pro',
+  filters: 'Фильтры → Pro',
+  mail: 'Просмотр писем → Pro',
+  group: 'Группы → Business',
+};
 
 const statDate = (date: string) => new Date(date + 'T00:00:00Z').toLocaleDateString('ru-RU', {
   day: 'numeric', month: 'short', timeZone: 'UTC',
@@ -844,6 +857,19 @@ function AdminAnalytics({ notify }: { notify: Notify }) {
             <Row title="Запуск → покупка" subtitle={data.conversion.paid + ' из ' + data.conversion.users} value={conversionText(data.conversion.paid, data.conversion.users)} />
             <Row title="Пробный Pro → первая покупка" subtitle={data.trial.paid + ' из ' + data.trial.users} value={conversionText(data.trial.paid, data.trial.users)} />
           </Group>
+          {data.promotions && <Group title="Продвижение тарифов" icon="star"
+            footer="Выбранный период включает сегодня (UTC). Первые уникальные показы карточек или переходы из функций; последующие активации и покупки нужного тарифа — на текущий момент. Один пользователь может попасть в несколько строк. Это не доказательство влияния предложения на покупку.">
+            {data.promotions.map(item => (
+              <div className="stat-line" key={item.placement}>
+                <div><span>{PROMOTION_LABELS[item.placement] ?? item.placement}</span><strong>{item.shown === null ? item.clicks : conversionText(item.clicks, item.shown)}</strong></div>
+                {item.shown !== null && <Meter value={item.clicks} total={item.shown} />}
+                <small className="analytics-source-note">
+                  {item.shown !== null && `Увидели: ${item.shown} · `}Перешли: {item.clicks}
+                  {item.target === 'PRO' && ` · Trial: ${item.trials}`} · Купили: {item.purchases}
+                </small>
+              </div>
+            ))}
+          </Group>}
           <Group icon="share" title="Источники новых пользователей" footer="Первый зафиксированный источник запуска. Для продвижения используйте отдельные ссылки /start с параметром src_…">
             {data.sources.length ? data.sources.map(source => (
               <div className="stat-line" key={source.source}>

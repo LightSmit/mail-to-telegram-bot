@@ -1,4 +1,8 @@
+import { useEffect, useRef, useState } from 'react'
+import '../promotion.css'
 import { t } from '../i18n'
+import { request } from '../api'
+import { homePromotion, limitPromotion, showUsage, type Promotion } from '../promotion'
 import { MailLoading } from '../MailLoading'
 import type { PlanInfo } from '../plan'
 import { displayName, statusLabel, statusTone, type Account } from '../types'
@@ -53,12 +57,49 @@ interface HomeProps {
   onAdd: () => void;
   onPlan: () => void;
   onSearch: () => void;
+  onPromotion: (placement: Promotion) => void;
 }
 
-export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch }: HomeProps) {
+function HomeOffer({ placement, plan, onPromotion }: { placement: Promotion; plan: PlanInfo; onPromotion: (placement: Promotion) => void }) {
+  const key = 'mailbot.promo.hidden.' + placement;
+  const [hidden, setHidden] = useState(() => {
+    try { return sessionStorage.getItem(key) === '1'; } catch { return false; }
+  });
+  const element = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (hidden || !element.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (document.visibilityState === 'visible' && entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5)) {
+        void request('/plan/promotion', 'POST', { placement, action: 'view' }).catch(() => undefined);
+        observer.disconnect();
+      }
+    }, { threshold: 0.5 });
+    observer.observe(element.current);
+    return () => observer.disconnect();
+  }, [placement, hidden]);
+  if (hidden) return null;
+  const trial = placement === 'home_trial';
+  const business = placement === 'home_business';
+  return (
+    <div ref={element} className="promo-card">
+      <button className="promo-close" type="button" aria-label={t.promoDismiss} onClick={() => {
+        setHidden(true);
+        try { sessionStorage.setItem(key, '1'); } catch { /* storage unavailable */ }
+      }}><Icon name="close" size={18} /></button>
+      <span className="promo-title">{trial ? t.trialTitle(plan.trialDays ?? 0) : business ? t.promoBusinessTitle : t.promoProTitle}</span>
+      <p className="promo-copy">{trial ? t.trialText : business ? t.promoBusinessText : t.promoProText}</p>
+      <button className="tinted big" type="button" onClick={() => onPromotion(placement)}>{trial ? t.promoTrialDetails : t.promoCompare}</button>
+    </div>
+  );
+}
+
+export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch, onPromotion }: HomeProps) {
   // Поиск по всем ящикам имеет смысл, когда есть хотя бы один ящик с входом в почту
   const searchable = accounts.some((account) => !account.forwardAddress);
   const limit = plan?.maxMailboxes;
+  const usage = !loading && showUsage(plan, accounts.length);
+  const limitOffer = !loading ? limitPromotion(plan, accounts.length) : null;
+  const offer = !loading ? homePromotion(plan, accounts.length) : null;
   return (
     <div className="screen">
       <ScreenHeader
@@ -107,12 +148,17 @@ export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch 
               </button>
             );
           })}
-          <button type="button" className="row row-accent" onClick={onAdd}>
+          {usage && limit && <div className="mailbox-usage">
+            <span>{t.promoUsage(accounts.length, limit)}</span>
+            <progress aria-label={t.promoUsage(accounts.length, limit)} value={Math.min(accounts.length, limit)} max={limit} />
+          </div>}
+          <button type="button" className="row row-accent" onClick={limitOffer ? () => onPromotion(limitOffer) : onAdd}>
             <span className="avatar avatar-add" aria-hidden="true"><Icon name="plus" size={18} /></span>
-            <span className="row-text"><span className="row-title">{t.connect}</span></span>
+            <span className="row-text"><span className="row-title">{limitOffer ? t.promoLimit : t.connect}</span></span>
           </button>
         </Group>
       )}
+      {offer && plan && <HomeOffer key={offer} placement={offer} plan={plan} onPromotion={onPromotion} />}
     </div>
   );
 }

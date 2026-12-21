@@ -8,7 +8,8 @@ import { LOGIN_TIMEOUT_MS, describeError, errorText, request, sleep } from './ap
 import { withDefaults, type MailFilters } from './mailFilters'
 import type { NotificationSettings } from './NotificationsSection'
 import { MailboxView, MessageView } from './MailboxView'
-import { hasPro, type PlanInfo } from './plan'
+import { hasPro, type PlanInfo, type PlanId } from './plan'
+import { eligibleOffer, PROMOTION_TARGET, type Promotion } from './promotion'
 import type { ReferralInfo } from './ReferralSection'
 import { Sky } from './Sky'
 import { loadSkyEnabled, saveSkyEnabled } from './skySettings'
@@ -57,6 +58,7 @@ function App() {
   // Список ящиков хоть раз загрузился: без этого при ошибке связи показали бы экран первого запуска
   const [loaded, setLoaded] = useState(false);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
+  const [preferredPlan, setPreferredPlan] = useState<PlanId | undefined>();
   const [referral, setReferral] = useState<ReferralInfo | null>(null);
   const [forwarding, setForwarding] = useState<Forwarding | null>(null);
   const [notice, setNotice] = useState<{ kind: NoticeKind; text: string } | null>(
@@ -183,9 +185,18 @@ function App() {
     return false;
   };
 
-  const showPlans = () => {
+  const showPlans = (preferred?: PlanId) => {
+    setPreferredPlan(preferred);
     reset();
     setTab('plan');
+  };
+
+  const openPromotion = (placement: Promotion) => {
+    const target = PROMOTION_TARGET[placement];
+    if (eligibleOffer(plan, target)) {
+      void request('/plan/promotion', 'POST', { placement, action: 'click' }).catch(() => undefined);
+    }
+    showPlans(target);
   };
 
   // Подключение
@@ -348,7 +359,7 @@ function App() {
   const accountOf = (id: number) => accounts.find((account) => account.id === id);
   const pro = hasPro(plan);
   const business = plan === null || plan.plan === 'BUSINESS';
-  const upgrade = plan?.billingEnabled ? showPlans : undefined;
+  const upgrade = (placement: Promotion) => plan?.billingEnabled ? () => openPromotion(placement) : undefined;
   const forwardingEnabled = forwarding?.enabled === true;
 
   const renderRoute = (route: Route) => {
@@ -379,7 +390,7 @@ function App() {
             pro={pro}
             mailboxes={accounts.filter((account) => !account.forwardAddress)}
             hasForwardMailboxes={accounts.some((account) => Boolean(account.forwardAddress))}
-            onUpgrade={upgrade}
+            onUpgrade={upgrade('search')}
             onOpenMailbox={(id, q) => push({ name: 'mail', id, q })}
             onBack={pop}
           />
@@ -435,7 +446,7 @@ function App() {
           <FiltersScreen
             account={account}
             pro={pro}
-            onUpgrade={upgrade}
+            onUpgrade={upgrade('filters')}
             onBack={pop}
             onSave={async (filters) => {
               const ok = await saveFilters(account, filters);
@@ -451,7 +462,7 @@ function App() {
             business={business}
             createLink={() => createGroupLink(account)}
             unlink={() => unlinkGroup(account)}
-            onUpgrade={upgrade}
+            onUpgrade={upgrade('group')}
             onBack={pop}
           />
         );
@@ -463,7 +474,7 @@ function App() {
             account={account}
             request={request}
             limited={!pro}
-            onUpgrade={upgrade}
+            onUpgrade={upgrade('mail')}
             onClose={pop}
             initialQuery={route.q}
           />
@@ -485,7 +496,8 @@ function App() {
               plan={plan}
               onOpen={(account) => push({ name: 'mailbox', id: account.id })}
               onAdd={() => push({ name: 'add' })}
-              onPlan={showPlans}
+              onPlan={() => showPlans()}
+              onPromotion={openPromotion}
               onSearch={() => push({ name: 'search' })}
             />
           );
@@ -493,6 +505,7 @@ function App() {
         return (
           <PlanScreen
             info={plan}
+            preferredPlan={preferredPlan}
             referral={referral}
             createInvoice={createInvoice}
             onPaid={refreshAfterPayment}
@@ -539,6 +552,7 @@ function App() {
   const selectTab = (next: Tab) => {
     if (next === tab) return;
     pulse('change');
+    if (next === 'plan') setPreferredPlan(undefined);
     setTab(next);
   };
   const tabSlide = useTabSlide(showTabs ? tabs.length : 0, selectedTab, index => selectTab(tabs[index].id));

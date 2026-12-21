@@ -95,7 +95,7 @@ class FunnelRepository : FunnelStore {
         select("SELECT user_id, step, detail, at FROM funnel_events WHERE user_id = ? ORDER BY at", userId)
 
     override suspend fun recent(limit: Int): List<FunnelEvent> =
-        select("SELECT user_id, step, detail, at FROM funnel_events ORDER BY at DESC LIMIT ?", limit.toLong())
+        select("SELECT user_id, step, detail, at FROM funnel_events WHERE substr(step,1,6) <> 'promo_' ORDER BY at DESC LIMIT ?", limit.toLong())
 
     private suspend fun select(sql: String, parameter: Long): List<FunnelEvent> = withContext(DatabaseManager.dispatcher) {
         DatabaseManager.dataSource.connection.use { connection ->

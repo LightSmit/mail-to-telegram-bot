@@ -8,6 +8,7 @@ import { Group, Icon, Row, ScreenHeader, SwitchRow } from '../ui'
 
 interface Props {
   info: PlanInfo | null;
+  preferredPlan?: PlanId;
   referral: ReferralInfo | null;
   createInvoice: (offerId: string) => Promise<string | null>;
   onPaid: () => Promise<void>;
@@ -40,11 +41,11 @@ function yearSaving(offers: Offer[], year: Offer): number {
   return Math.round((1 - year.stars / (month.stars * 12)) * 100);
 }
 
-export function PlanScreen({ info, referral, createInvoice, onPaid, startTrial, setAutoRenew, notify }: Props) {
+export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPaid, startTrial, setAutoRenew, notify }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   // Подтверждение перед выключением автопродления
   const [confirmOff, setConfirmOff] = useState(false);
-  const [selected, setSelected] = useState<PlanId>(info?.plan === 'PRO' ? 'BUSINESS' : 'PRO');
+  const [selected, setSelected] = useState<PlanId>(preferredPlan ?? (info?.plan === 'PRO' ? 'BUSINESS' : 'PRO'));
   const [copied, setCopied] = useState(false);
 
   if (!info) {
@@ -194,7 +195,7 @@ export function PlanScreen({ info, referral, createInvoice, onPaid, startTrial, 
                 );
               })}
             </div>
-            {info.trialAvailable && info.trialDays ? (
+            {shown === 'PRO' && info.trialAvailable && info.trialDays ? (
               <button type="button" className="trial-button" disabled={busy !== null} onClick={tryPro}>
                 <span className="trial-title">{busy === 'trial' ? t.trialStarting : t.trialTitle(info.trialDays)}</span>
                 <span className="trial-note"><Icon name="check" size={14} /> {t.trialNoRenew}</span>

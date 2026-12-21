@@ -22,6 +22,7 @@ import io.github.lightsmit.service.BrowseFailure
 import io.github.lightsmit.service.BrowseResult
 import io.github.lightsmit.service.FunnelService
 import io.github.lightsmit.service.FunnelStep
+import io.github.lightsmit.storage.PromotionPlacement
 import io.github.lightsmit.service.GroupLinkService
 import io.github.lightsmit.service.InboundMailService
 import io.github.lightsmit.service.InboundResult
@@ -334,6 +335,9 @@ data class FunnelEventDto(
     val step: String,
     val detail: String? = null,
 )
+
+@Serializable
+data class PromotionEventDto(val placement: String, val action: String)
 
 @Serializable
 data class AddAccountRequestDto(
@@ -1248,6 +1252,24 @@ class ApiServer(
                     // Тариф пользователя и что можно купить
                     get("/plan") {
                         call.respond(planDto(call.attributes[UserIdKey]))
+                    }
+
+                    // Only authenticated users; names and actions are fixed, no arbitrary analytics payloads.
+                    post("/plan/promotion") {
+                        val userId = call.attributes[UserIdKey]
+                        val body = runCatching { call.receive<PromotionEventDto>() }.getOrNull()
+                        val placement = body?.let { PromotionPlacement.fromKey(it.placement) }
+                        if (body == null || placement == null || body.action !in setOf("view", "click") ||
+                            (body.action == "view" && !placement.card)) {
+                            return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.badRequest))
+                        }
+                        val info = planDto(userId)
+                        if (info.billingEnabled && !info.admin && placement.eligible(
+                                info.plan, info.offers.any { it.plan == placement.target }, info.trialAvailable && info.trialDays > 0,
+                            )) {
+                            funnel?.recordPromotion(userId, placement, body.action)
+                        }
+                        call.respond(HttpStatusCode.NoContent)
                     }
 
                     // Включить пробный Pro кнопкой в приложении (один раз на человека)

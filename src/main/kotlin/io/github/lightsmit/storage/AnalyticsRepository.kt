@@ -43,6 +43,7 @@ data class AnalyticsReport(
     val trial: AnalyticsTrial,
     val sources: List<AnalyticsSource>,
     val providers: Map<String, Int>,
+    val promotions: List<PromotionMetric> = emptyList(),
 )
 
 /**
@@ -163,7 +164,7 @@ class AnalyticsRepository {
             activity(today, today + 1), activity(today - 6, today + 1), activity(today - 29, today + 1),
             daily, retention,
             AnalyticsConversion(sources.sumOf { it.users }, sources.sumOf { it.connected }, sources.sumOf { it.paid }),
-            trial, sources, providers,
+            trial, sources, providers, PromotionMetrics.read(connection, days, excludedIds, now),
         )
     }
 
