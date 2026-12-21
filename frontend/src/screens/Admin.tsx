@@ -87,7 +87,7 @@ interface UserCard {
   funnel: AdminEvent[];
 }
 
-export type AdminSection = 'overview' | 'users' | 'funnel' | 'system' | 'money';
+export type AdminSection = 'overview' | 'users' | 'funnel' | 'analytics' | 'system' | 'money';
 export type UserFilter = 'all' | 'paid' | 'free' | 'nobox' | 'errors';
 
 const PLAN_NAMES: Record<string, string> = { FREE: 'Free', PRO: 'Pro', BUSINESS: 'Business' };
@@ -166,6 +166,7 @@ const SECTIONS: { id: AdminSection; label: string; icon: IconName }[] = [
   { id: 'overview', icon: 'dashboard', label: 'Обзор' },
   { id: 'users', icon: 'group', label: 'Люди' },
   { id: 'funnel', icon: 'filter', label: 'Воронка' },
+  { id: 'analytics', icon: 'dashboard', label: 'Аналитика' },
   { id: 'system', icon: 'pulse', label: 'Система' },
   { id: 'money', icon: 'wallet', label: 'Деньги' },
 ];
@@ -189,6 +190,7 @@ export function AdminTab({ section, onSection, filter, onFilter, onOpenUser, onB
             onOpenUser={onOpenUser}
             onUsers={(value) => { onFilter(value); onSection('users'); }}
             onFunnel={() => onSection('funnel')}
+            onAnalytics={() => onSection('analytics')}
             onSystem={() => onSection('system')}
             onBroadcast={onBroadcast}
           />
@@ -197,6 +199,8 @@ export function AdminTab({ section, onSection, filter, onFilter, onOpenUser, onB
         return <AdminUsers filter={filter} onFilter={onFilter} onOpenUser={onOpenUser} notify={notify} />;
       case 'funnel':
         return <AdminFunnel notify={notify} onOpenUser={onOpenUser} />;
+      case 'analytics':
+        return <AdminAnalytics notify={notify} />;
       case 'system':
         return <AdminSystem notify={notify} onOpenUser={onOpenUser} />;
       case 'money':
@@ -242,7 +246,8 @@ function Tile({ icon, label, value, note, tone, onClick }: {
     : <div className="tile">{content}</div>;
 }
 
-function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast, onFunnel, onSystem }: {
+function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast, onFunnel, onAnalytics, onSystem }: {
+  onAnalytics: () => void;
   onFunnel: () => void;
   onSystem: () => void;
   notify: Notify;
@@ -266,7 +271,7 @@ function AdminOverview({ notify, onOpenUser, onUsers, onBroadcast, onFunnel, onS
     <>
       <div className="admin-period">
         <span>За {data.days} дней</span>
-        <span>Заходили за неделю · <b>{data.usersActiveWeek}</b></span>
+        <button className="text-button" type="button" onClick={onAnalytics}>Заходили за неделю · <b>{data.usersActiveWeek}</b> <Icon name="chevron-right" size={13} /></button>
       </div>
       <div className="tiles">
         <Tile icon="group" label="Пользователей" value={data.usersTotal} note={`+${data.usersNew} новых`} onClick={() => onUsers('all')} />
@@ -702,6 +707,157 @@ export function AdminUserScreen({ userId, notify, onBack }: { userId: number; no
         </Group>
       )}
     </div>
+  );
+}
+
+// --- Аналитика ---
+
+interface ActiveMetric { users: number; complete: boolean }
+interface AnalyticsDay { date: string; newUsers: number; activeUsers: number | null }
+interface AnalyticsData {
+  days: number;
+  today: string;
+  historyStarted: string;
+  newUsers: number;
+  previousNewUsers: number;
+  active: ActiveMetric;
+  previousActive: ActiveMetric;
+  dau: ActiveMetric;
+  wau: ActiveMetric;
+  mau: ActiveMetric;
+  daily: AnalyticsDay[];
+  retention: { day: number; eligible: number; returned: number }[];
+  conversion: { users: number; connected: number; paid: number };
+  trial: { users: number; paid: number };
+  sources: { source: string; users: number; connected: number; paid: number }[];
+  providers: Record<string, number>;
+}
+
+const statDate = (date: string) => new Date(date + 'T00:00:00Z').toLocaleDateString('ru-RU', {
+  day: 'numeric', month: 'short', timeZone: 'UTC',
+});
+const activeLabel = (metric: ActiveMetric) => metric.complete ? String(metric.users) : '≥' + metric.users;
+const signedChange = (current: number, previous: number) => {
+  const change = current - previous;
+  return (change > 0 ? '+' : '') + change + ' к пред. периоду';
+};
+const conversionText = (part: number, total: number) => total ? percent(part, total) + '%' : '—';
+
+function DailyAnalyticsChart({ daily, mode }: { daily: AnalyticsDay[]; mode: 'newUsers' | 'activeUsers' }) {
+  const max = Math.max(1, ...daily.map(day => day[mode] ?? 0));
+  return (
+    <div className="analytics-chart-wrap">
+      <div className="analytics-axis"><span>{max}</span><span>0</span></div>
+      <div className="analytics-plot">
+        <div className="analytics-bars" aria-hidden="true">
+          {daily.map(day => {
+            const value = day[mode];
+            return <div key={day.date} className="analytics-bar-cell"
+              title={statDate(day.date) + ': ' + (value ?? 'нет данных')}>
+              {value === null ? <span className="analytics-unknown" /> :
+                <span className="analytics-bar" style={{ height: Math.max(value > 0 ? 2 : 0, value / max * 100) + '%' }} />}
+            </div>;
+          })}
+        </div>
+        <div className="analytics-dates"><span>{daily[0] && statDate(daily[0].date)}</span><span>{daily.length > 0 && statDate(daily[daily.length - 1].date)}</span></div>
+      </div>
+    </div>
+  );
+}
+
+function AdminAnalytics({ notify }: { notify: Notify }) {
+  const [days, setDays] = useState(30);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{ days: number; revision: number; data: AnalyticsData | null } | null>(null);
+  const [chart, setChart] = useState<'newUsers' | 'activeUsers'>('newUsers');
+
+  useEffect(() => {
+    let alive = true;
+    load<AnalyticsData>('/analytics?days=' + days, notify).then(data => {
+      if (alive) setResult({ days, revision, data });
+    });
+    return () => { alive = false; };
+  }, [days, revision, notify]);
+
+  const current = result?.days === days && result.revision === revision;
+  const data = current ? result?.data ?? null : null;
+
+  return (
+    <>
+      <div className="chips period-picker" role="group" aria-label="Период аналитики">
+        {[7, 30, 90].map(value => <Chip key={value} selected={days === value} onClick={() => setDays(value)}>{value} дней</Chip>)}
+      </div>
+      {!current ? <MailLoading label="Загружаю…" /> : !data ? (
+        <Group title="Аналитика недоступна"><Row accent title="Повторить" onClick={() => setRevision(value => value + 1)} /></Group>
+      ) : (
+        <>
+          <div className="admin-period">
+            <span>Завершённые дни, UTC</span>
+            <button type="button" className="text-button" onClick={() => setRevision(value => value + 1)}>Обновить</button>
+          </div>
+          <div className="tiles">
+            <Tile icon="group" label="Новые" value={data.newUsers} note={signedChange(data.newUsers, data.previousNewUsers)} />
+            <Tile icon="pulse" label="Активные" value={activeLabel(data.active)}
+              note={data.active.complete && data.previousActive.complete ? signedChange(data.active.users, data.previousActive.users) : 'История ещё накапливается'} />
+          </div>
+          <div className="tiles tiles-3">
+            <Tile icon="pulse" label="DAU" value={activeLabel(data.dau)} note="Сегодня" />
+            <Tile icon="pulse" label="WAU" value={activeLabel(data.wau)} note="7 дней" />
+            <Tile icon="pulse" label="MAU" value={activeLabel(data.mau)} note="30 дней" />
+          </div>
+          <p className="group-footer analytics-note">
+            Активность — обращения к боту или Mini App, включая автообновление открытого приложения. DAU/WAU/MAU включают текущий день.
+            Сбор ежедневной истории начат {statDate(data.historyStarted)}; знак ≥ означает неполное покрытие периода. Админы исключены.
+          </p>
+          <Group title="Динамика аудитории" icon="dashboard">
+            <div className="analytics-chart">
+              <div className="chips plan-choice" role="group" aria-label="Показатель графика">
+                <Chip selected={chart === 'newUsers'} onClick={() => setChart('newUsers')}>Новые</Chip>
+                <Chip selected={chart === 'activeUsers'} onClick={() => setChart('activeUsers')}>Активные</Chip>
+              </div>
+              <DailyAnalyticsChart daily={data.daily} mode={chart} />
+              {chart === 'activeUsers' && data.daily.some(day => day.activeUsers === null) && <p className="group-footer">Штриховка — история отсутствует или день сбора неполный.</p>}
+              <details className="analytics-details">
+                <summary>Значения по дням</summary>
+                <div className="analytics-table-scroll">
+                  <table className="analytics-table">
+                    <thead><tr><th>Дата (UTC)</th><th>Новые</th><th>Активные</th></tr></thead>
+                    <tbody>{[...data.daily].reverse().map(day => <tr key={day.date}>
+                      <th scope="row">{statDate(day.date)}</th><td>{day.newUsers}</td><td>{day.activeUsers ?? '—'}</td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
+          </Group>
+          <Group icon="group" title="Возвращаемость (Retention)"
+            footer="Доля новых пользователей, которые были активны ровно на 1-й, 7-й или 30-й день после даты первого визита. Только полные дни с историей.">
+            {data.retention.map(item => (
+              <div className="stat-line" key={item.day}>
+                <div><span>D{item.day} · {item.returned} из {item.eligible}</span><strong>{conversionText(item.returned, item.eligible)}</strong></div>
+                {item.eligible > 0 ? <Meter value={item.returned} total={item.eligible} kind="ok" /> : <small>Пока недостаточно данных</small>}
+              </div>
+            ))}
+          </Group>
+          <Group title="Конверсия" icon="filter" footer="Когорты по первому зафиксированному запуску или пробному Pro за выбранные завершённые дни. Результат к текущему моменту; возвращённые платежи не учитываются.">
+            <Row title="Запуск → подключение" subtitle={data.conversion.connected + ' из ' + data.conversion.users} value={conversionText(data.conversion.connected, data.conversion.users)} />
+            <Row title="Запуск → покупка" subtitle={data.conversion.paid + ' из ' + data.conversion.users} value={conversionText(data.conversion.paid, data.conversion.users)} />
+            <Row title="Пробный Pro → первая покупка" subtitle={data.trial.paid + ' из ' + data.trial.users} value={conversionText(data.trial.paid, data.trial.users)} />
+          </Group>
+          <Group icon="share" title="Источники новых пользователей" footer="Первый зафиксированный источник запуска. Для продвижения используйте отдельные ссылки /start с параметром src_…">
+            {data.sources.length ? data.sources.map(source => (
+              <div className="stat-line" key={source.source}>
+                <div><bdi>{source.source}</bdi><strong>{source.users}</strong></div>
+                <Meter value={source.users} total={data.conversion.users} />
+                <small className="analytics-source-note">Подключили: {source.connected} · купили: {source.paid}</small>
+              </div>
+            )) : <Row title="Нет зафиксированных источников за период" />}
+          </Group>
+          <CountsGroup icon="mail" title="Первый выбранный почтовый сервис" counts={data.providers} />
+          <p className="group-footer analytics-note">Новые — по сохранённой дате первого визита. Воронка может охватывать меньше пользователей: исторические шаги не восстанавливаются задним числом.</p>
+        </>
+      )}
+    </>
   );
 }
 

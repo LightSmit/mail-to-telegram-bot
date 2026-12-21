@@ -7,6 +7,8 @@ import io.github.lightsmit.billing.SubscriptionService
 import io.github.lightsmit.billing.SubscriptionSource
 import io.github.lightsmit.billing.TrialAccess
 import io.github.lightsmit.i18n.Lang
+import io.github.lightsmit.storage.AnalyticsRepository
+import io.github.lightsmit.storage.AnalyticsReport
 import io.github.lightsmit.storage.BotUserInfo
 import io.github.lightsmit.storage.BotUserRepository
 import io.github.lightsmit.storage.FunnelEvent
@@ -287,6 +289,8 @@ class AdminPanelService(
     private val broadcastRunning = AtomicBoolean(false)
 
     fun isAdmin(userId: Long): Boolean = userId in adminIds
+
+    suspend fun analytics(days: Int): AnalyticsReport = AnalyticsRepository().report(days, adminIds)
 
     suspend fun overview(days: Int = OVERVIEW_DAYS): AdminOverviewDto {
         val now = Instant.now()

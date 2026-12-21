@@ -166,7 +166,7 @@ const ru = {
   save: 'Сохранить',
   // Мои данные
   myData: 'Мои данные',
-  myDataHint: 'Бот хранит только подключенные ящики (пароли приложений в зашифрованном виде), фильтры и настройки уведомлений. Сами письма в базе не сохраняются.',
+  myDataHint: 'Бот хранит данные аккаунта, подключенные ящики (пароли приложений зашифрованы), настройки и даты активности для статистики. Письма в режиме пересылки могут временно храниться для просмотра.',
   deleteWarning: 'Будут удалены все ящики, фильтры и настройки. Письма в самих ящиках не пострадают. Нажмите еще раз, чтобы подтвердить.',
   deleting: 'Удаляем…',
   deleteConfirm: 'Да, удалить все мои данные',
@@ -522,7 +522,7 @@ const en: Dictionary = {
   timezone: (zone: string) => `Time zone: ${zone}`,
   save: 'Save',
   myData: 'My data',
-  myDataHint: 'The bot stores only your connected mailboxes (app passwords are encrypted), filters and notification settings. Emails themselves are not saved in the database.',
+  myDataHint: 'The bot stores account data, connected mailboxes (app passwords are encrypted), settings and activity dates for statistics. Forwarded emails may be stored temporarily for viewing.',
   deleteWarning: 'All mailboxes, filters and settings will be deleted. The emails in your mailboxes will not be affected. Tap again to confirm.',
   deleting: 'Deleting…',
   deleteConfirm: 'Yes, delete all my data',

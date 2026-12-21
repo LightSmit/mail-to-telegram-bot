@@ -2,6 +2,7 @@ package io.github.lightsmit.storage
 
 import io.github.lightsmit.i18n.Lang
 import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
@@ -17,6 +18,10 @@ data class BotUserInfo(
 
 /** Все, кто хоть раз писал боту или открывал приложение: для статистики, рассылок и языка интерфейса. */
 class BotUserRepository {
+
+    private val logger = LoggerFactory.getLogger(BotUserRepository::class.java)
+    // Accessed only on the database dispatcher.
+    private var lastActivityPruneDay: Long? = null
 
     /** Язык пользователя и выбран ли он вручную (тогда язык Telegram его не меняет). */
     private data class LanguageChoice(val lang: Lang, val manual: Boolean)
@@ -38,6 +43,8 @@ class BotUserRepository {
                     """.trimIndent(),
                 )
             }
+
+            ActivityHistory.initialize(connection)
 
             // Язык интерфейса (добавлен позже): из Telegram или выбранный вручную (/language)
             val columns = connection.createStatement().use { statement ->
@@ -101,6 +108,17 @@ class BotUserRepository {
                     statement.setString(5, username?.takeIf(String::isNotBlank)?.lowercase()?.take(64))
                     statement.setString(6, firstName?.takeIf(String::isNotBlank)?.take(64))
                     statement.executeUpdate()
+                }
+                // Analytics must not prevent a user from using the bot or the Mini App.
+                try {
+                    val day = ActivityHistory.day(now)
+                    ActivityHistory.record(connection, userId, day)
+                    if (lastActivityPruneDay != day) {
+                        ActivityHistory.prune(connection, day)
+                        lastActivityPruneDay = day
+                    }
+                } catch (exception: java.sql.SQLException) {
+                    logger.warn("Activity history write failed: {}", exception.javaClass.simpleName)
                 }
             }
         }

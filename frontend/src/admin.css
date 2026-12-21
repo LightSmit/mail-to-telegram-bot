@@ -2,7 +2,7 @@
 .admin-screen, .admin-content { min-width: 0; font-variant-numeric: tabular-nums; }
 .admin-content { display: flex; flex-direction: column; gap: 16px; }
 .admin-sections.segmented {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px;
   padding: 4px; background: var(--sheen), var(--card); border-radius: 21px; box-shadow: var(--edge);
 }
 .admin-sections.segmented button {
@@ -119,3 +119,25 @@
   .stat-track > span { animation: meter-in .4s ease-out; transition: width .28s ease; }
 }
 @keyframes meter-in { from { transform: scaleX(0); } }
+
+@media (min-width: 650px) {
+  .admin-sections.segmented { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+.analytics-chart { display: grid; gap: 14px; padding: 14px; min-width: 0; }
+.analytics-chart-wrap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px; }
+.analytics-axis { display: flex; flex-direction: column; justify-content: space-between; height: 118px; font-size: 11px; color: var(--hint); }
+.analytics-plot { min-width: 0; }
+.analytics-bars { display: flex; gap: 1px; align-items: stretch; height: 118px; border-bottom: 1px solid var(--separator); }
+.analytics-bar-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+.analytics-bar { background: var(--link); display: block; border-radius: 2px 2px 0 0; }
+.analytics-unknown { height: 100%; background: repeating-linear-gradient(135deg, transparent 0 3px, var(--separator) 3px 4px); }
+.analytics-dates { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; font-size: 11px; color: var(--hint); }
+.analytics-details { font-size: 13px; color: var(--hint); }
+.analytics-details summary { color: var(--link); cursor: pointer; padding: 5px 0; }
+.analytics-table-scroll { max-height: 260px; overflow: auto; margin-top: 8px; }
+.analytics-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.analytics-table th, .analytics-table td { border-bottom: 1px solid var(--separator); padding: 6px 4px; text-align: right; }
+.analytics-table th:first-child { text-align: left; font-weight: 500; }
+.analytics-table td { color: var(--text); }
+.analytics-note, .analytics-source-note { color: var(--hint); font-size: 12px; }
+.admin-period .text-button { padding: 0; display: inline-flex; gap: 3px; align-items: center; }

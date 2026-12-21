@@ -1132,6 +1132,12 @@ class ApiServer(
                             call.respond(panel.overview())
                         }
 
+                        get("/analytics") {
+                            val panel = call.panel() ?: return@get
+                            val days = call.request.queryParameters["days"]?.toIntOrNull() ?: 30
+                            call.respond(panel.analytics(days))
+                        }
+
                         // ?q=поиск&filter=all|paid|free|nobox|errors&limit=100
                         get("/users") {
                             val panel = call.panel() ?: return@get
