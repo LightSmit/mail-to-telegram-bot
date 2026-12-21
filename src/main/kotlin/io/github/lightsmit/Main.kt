@@ -29,6 +29,7 @@ import io.github.lightsmit.service.InboundMailService
 import io.github.lightsmit.service.MailAccountRegistry
 import io.github.lightsmit.service.MailAccountService
 import io.github.lightsmit.service.MailboxHealthMonitor
+import io.github.lightsmit.service.OperationsMonitor
 import io.github.lightsmit.service.MailboxQuota
 import io.github.lightsmit.service.MailBrowserService
 import io.github.lightsmit.service.MailReplyService
@@ -398,8 +399,9 @@ fun main() = runBlocking {
     // уведомления посчитаются уведомлениями удаленных ящиков
     val watchedMailboxes = accountService.startAll()
 
+    val backupDirectory = (databasePath.toAbsolutePath().parent ?: Path.of(".")).resolve("backups")
     val backupService = BackupService(
-        backupDirectory = (databasePath.toAbsolutePath().parent ?: Path.of(".")).resolve("backups"),
+        backupDirectory = backupDirectory,
         telegramClient = telegramMediaClient,
         adminChatIds = adminChatIds,
         dailyHour = backupHour,
@@ -609,6 +611,12 @@ fun main() = runBlocking {
                 backupService.runSchedule()
             }
 
+            val operationsJob = launch {
+                OperationsMonitor(adminChatIds, backupDirectory) { id, message ->
+                    telegramControlClient.sendMessage(chatId = id, text = message)
+                }.run()
+            }
+
             // Напоминания о конце подписки и сообщения о переходе на Free
             val subscriptionJob = launch {
                 subscriptionService.runSchedule { notice ->
@@ -655,7 +663,7 @@ fun main() = runBlocking {
                 }
             }
 
-            (listOf(telegramUpdateJob, backupJob, subscriptionJob, deliveryNoticeJob, inboundCleanupJob) + mailOutboxJobs).joinAll()
+            (listOf(telegramUpdateJob, operationsJob, backupJob, subscriptionJob, deliveryNoticeJob, inboundCleanupJob) + mailOutboxJobs).joinAll()
         }
     } finally {
         mailboxSupervisor.close()

@@ -119,6 +119,12 @@ class BackupService(
         if (notifyAdmins) {
             result = result.copy(sentToAdmins = sendToAdmins(result))
             lastBackup = result
+            if (result.sentToAdmins < result.targetAdmins) {
+                notifyAdminsText(
+                    "⚠️ Локальная копия базы создана. Telegram принял архив для " +
+                        "${result.sentToAdmins} из ${result.targetAdmins} получателей. Проверьте доставку.",
+                )
+            }
         }
         result
     }

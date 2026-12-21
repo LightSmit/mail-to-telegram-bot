@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Docker disk usage hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=180
+Unit=mailbot-cache.service
+
+[Install]
+WantedBy=timers.target

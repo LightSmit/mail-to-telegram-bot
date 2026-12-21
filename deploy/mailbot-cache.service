@@ -1,0 +1,17 @@
+[Unit]
+Description=Trim stale Docker builder cache on a busy filesystem
+After=docker.service
+ConditionPathExists=/var/run/docker.sock
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/libexec/mailbot-cache.sh --apply
+StateDirectory=mailbot-cache
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/mailbot-cache
+UMask=0077
+TimeoutStartSec=10min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

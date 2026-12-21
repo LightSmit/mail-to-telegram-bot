@@ -5,6 +5,11 @@ services:
       dockerfile: Dockerfile
     container_name: mail-to-telegram-bot
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     init: true
     env_file:
       - .env
@@ -22,6 +27,11 @@ services:
       dockerfile: Dockerfile.web
     container_name: mail-to-telegram-web
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # Caddy получает только адреса сайта, а не весь .env: токен бота и ключ шифрования
     # остаются только в контейнере бота
     environment:
