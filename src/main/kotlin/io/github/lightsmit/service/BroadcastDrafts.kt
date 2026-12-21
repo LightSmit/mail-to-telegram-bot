@@ -66,6 +66,7 @@ internal data class BroadcastPost(
     val audience: String,
     val button: String?,
     val draftId: String?,
+    val scheduledAt: Long? = null,
 ) {
     val buttons: List<TelegramInlineButton> = if (button == null) emptyList() else
         listOf(TelegramInlineButton(text = button, url = NEWS_CHANNEL_URL))

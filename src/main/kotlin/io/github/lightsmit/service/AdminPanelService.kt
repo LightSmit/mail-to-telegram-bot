@@ -9,6 +9,11 @@ import io.github.lightsmit.billing.TrialAccess
 import io.github.lightsmit.i18n.Lang
 import io.github.lightsmit.storage.AnalyticsRepository
 import io.github.lightsmit.storage.AnalyticsReport
+import io.github.lightsmit.storage.BroadcastRepository
+import io.github.lightsmit.storage.BroadcastCampaignRow
+import io.github.lightsmit.storage.BroadcastTemplateRow
+import io.github.lightsmit.storage.StoredBroadcast
+import io.github.lightsmit.storage.PendingBroadcast
 import io.github.lightsmit.storage.BotUserInfo
 import io.github.lightsmit.storage.BotUserRepository
 import io.github.lightsmit.storage.FunnelEvent
@@ -239,6 +244,8 @@ data class AdminAudienceDto(
     val draftText: String?,
     val channelUrl: String,
     val preview: BroadcastPreviewDto? = null,
+    val templates: List<BroadcastTemplateRow> = emptyList(),
+    val history: List<BroadcastCampaignRow> = emptyList(),
 )
 
 @Serializable
@@ -248,6 +255,7 @@ data class BroadcastPreviewDto(
     val button: String?,
     val draftId: String?,
     val plainText: String?,
+    val scheduledAt: Long? = null,
 )
 
 @Serializable
@@ -255,6 +263,8 @@ data class BroadcastResultDto(
     val message: String,
     val success: Boolean,
     val previewToken: String? = null,
+    val templateButton: String? = null,
+    val savedTemplateId: String? = null,
 )
 
 /** Результат действия администратора: текст для уведомления и обновленная карточка. */
@@ -287,6 +297,40 @@ class AdminPanelService(
 ) {
     private val logger = LoggerFactory.getLogger(AdminPanelService::class.java)
     private val broadcastRunning = AtomicBoolean(false)
+    private val campaigns by lazy { BroadcastRepository() }
+
+    init {
+        scope?.launch {
+            var recovered = false
+            while (true) {
+                try {
+                    if (!recovered) {
+                        campaigns.interrupted()
+                        recovered = true
+                    }
+                    val pending = campaigns.claim(System.currentTimeMillis())
+                    if (pending != null) {
+                        broadcastRunning.set(true)
+                        try {
+                            deliverCampaign(pending)
+                        } catch (exception: CancellationException) {
+                            throw exception
+                        } catch (exception: Exception) {
+                            campaigns.fail(pending.id)
+                            logger.warn("Broadcast interrupted: {}", exception.javaClass.simpleName)
+                        } finally {
+                            broadcastRunning.set(false)
+                        }
+                    } else delay(2000)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    logger.warn("Broadcast queue unavailable: {}", exception.javaClass.simpleName)
+                    delay(5000)
+                }
+            }
+        }
+    }
 
     fun isAdmin(userId: Long): Boolean = userId in adminIds
 
@@ -631,7 +675,7 @@ class AdminPanelService(
         require(isAdmin(adminId))
         val draft = broadcastDrafts.current(adminId)
         return AdminAudienceDto(
-            counts = BROADCAST_AUDIENCES.associateWith { audience -> recipients(audience).size },
+            counts = audienceGroups().mapValues { it.value.size },
             running = broadcastRunning.get(),
             draftId = draft?.id,
             draftText = draft?.content?.text,
@@ -640,18 +684,31 @@ class AdminPanelService(
                 val post = it.post
                 BroadcastPreviewDto(
                     it.token, post.audience, post.button, post.draftId,
-                    if (post.draftId == null) post.content.text else null,
+                    if (post.draftId == null) post.content.text else null, post.scheduledAt,
                 )
             },
+            templates = campaigns.templates(adminId),
+            history = campaigns.history(adminId),
         )
     }
 
     suspend fun broadcast(
         adminId: Long, text: String, audience: String, test: Boolean,
         draftId: String? = null, channelButton: String? = null, previewToken: String? = null,
+        scheduledAt: Long? = null, action: String? = null, templateId: String? = null, templateName: String? = null,
     ): BroadcastResultDto {
         fun fail(reason: String) = BroadcastResultDto(reason, false)
         if (!isAdmin(adminId)) return fail("Недостаточно прав")
+        if (action == "loadTemplate") {
+            val template = campaigns.template(adminId, templateId.orEmpty()) ?: return fail("Шаблон не найден")
+            broadcastDrafts.save(adminId, BroadcastContent(template.text, template.entities))
+            return BroadcastResultDto("Шаблон загружен", true, templateButton = template.button)
+        }
+        if (action == "deleteTemplate") return if (campaigns.deleteTemplate(adminId, templateId.orEmpty()))
+            BroadcastResultDto("Шаблон удалён", true) else fail("Шаблон не найден")
+        if (action == "cancel") return if (campaigns.cancel(adminId, templateId.orEmpty()))
+            BroadcastResultDto("Рассылка отменена", true) else fail("Рассылка уже началась или не найдена")
+        if (action != null && action != "saveTemplate") return fail("Неизвестное действие")
         if (audience !in BROADCAST_AUDIENCES) return fail("Неизвестная аудитория")
         val content = if (draftId == null) BroadcastContent(text.trim()) else {
             val draft = broadcastDrafts.current(adminId)
@@ -666,7 +723,19 @@ class AdminPanelService(
         if (label != null && (label.length !in 1..64 || label.any { it.isISOControl() })) {
             return fail("Введите подпись кнопки от 1 до 64 символов в одну строку")
         }
-        val post = BroadcastPost(content, audience, label, draftId)
+        val stored = StoredBroadcast(content.text, content.entities, label)
+        if (action == "saveTemplate") {
+            val name = templateName?.trim().orEmpty()
+            if (name.length !in 1..80 || name.any { it.isISOControl() }) return fail("Введите название шаблона (1–80 символов)")
+            val saved = campaigns.saveTemplate(adminId, name, stored, templateId)
+                ?: return fail("Шаблон не найден или достигнут лимит (50)")
+            return BroadcastResultDto("Шаблон сохранён", true, savedTemplateId = saved)
+        }
+        val now = System.currentTimeMillis()
+        if (scheduledAt != null && (scheduledAt <= now || scheduledAt > now + 30L * 86400 * 1000)) {
+            return fail("Выберите время в будущем, не более чем на 30 дней")
+        }
+        val post = BroadcastPost(content, audience, label, draftId, scheduledAt)
         if (test) {
             return try {
                 post.deliver(telegramClient, adminId)
@@ -678,73 +747,101 @@ class AdminPanelService(
             }
         }
 
-        val runner = scope ?: return fail("Рассылка недоступна")
-        if (!broadcastRunning.compareAndSet(false, true)) return fail("Другая рассылка ещё идёт.")
-        var started = false
-        try {
-            val ids = recipients(audience)
-            if (ids.isEmpty()) return fail("В этой аудитории нет получателей")
-            if ((draftId != null || label != null || previewToken != null) &&
-                !broadcastDrafts.consume(adminId, post, previewToken)) {
-                return fail("Проверьте актуальную версию сообщения на себе.")
-            }
-            val job = runner.launch {
-                val report = sendAll(ids, post)
-                logger.info("Broadcast by {} to {} ({}): {}", adminId, audience, ids.size, report)
-                runCatching { telegramClient.sendMessage(chatId = adminId, text = "📣 Рассылка завершена: $report.") }
-            }
-            job.invokeOnCompletion { broadcastRunning.set(false) }
-            started = true
-            return BroadcastResultDto("Рассылка на ${ids.size} чел. запущена. Итог придёт в чат с ботом.", true)
-        } finally {
-            if (!started) broadcastRunning.set(false)
+        if (scope == null) return fail("Рассылка недоступна")
+        val ids = audienceGroups()[audience].orEmpty()
+        if (ids.isEmpty() && scheduledAt == null) return fail("В этой аудитории нет получателей")
+        if (previewToken == null || !broadcastDrafts.consume(adminId, post, previewToken)) {
+            return fail("Проверьте актуальную версию сообщения на себе.")
         }
+        if (!campaigns.enqueue(previewToken, adminId, audience, stored, scheduledAt ?: now, now)) {
+            return fail("Эта версия уже поставлена в очередь")
+        }
+        return BroadcastResultDto(
+            if (scheduledAt == null) "Рассылка поставлена в очередь. Итог придёт в чат с ботом."
+            else "Рассылка запланирована. Аудитория будет определена в момент отправки.", true,
+        )
     }
 
-    private suspend fun sendAll(ids: List<Long>, post: BroadcastPost): String {
+    private suspend fun deliverCampaign(campaign: PendingBroadcast) {
+        if (!isAdmin(campaign.admin)) {
+            campaigns.fail(campaign.id)
+            return
+        }
+        val post = BroadcastPost(BroadcastContent(campaign.content.text, campaign.content.entities), campaign.audience, campaign.content.button, null)
+        val ids = audienceGroups()[campaign.audience].orEmpty()
         var delivered = 0
         var blocked = 0
         var failed = 0
+        campaigns.progress(campaign.id, ids.size, delivered, blocked, failed)
         for (userId in ids) {
-            try {
-                post.deliver(telegramClient, userId)
-                delivered++
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (exception: TelegramApiException) {
-                if (exception.errorCode == 403) {
-                    botUsers.markBlocked(userId)
-                    blocked++
-                } else {
+            // The account may have been deleted or blocked since the audience was resolved.
+            val user = botUsers.find(userId)
+            if (user == null || user.blocked) {
+                blocked++
+            } else {
+                try {
+                    post.deliver(telegramClient, userId)
+                    delivered++
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: TelegramApiException) {
+                    if (exception.errorCode == 403) {
+                        botUsers.markBlocked(userId)
+                        blocked++
+                    } else failed++
+                } catch (exception: Exception) {
                     failed++
                 }
-            } catch (exception: Exception) {
-                failed++
             }
-            // Лимит Telegram - около 30 сообщений в секунду
+            campaigns.progress(campaign.id, ids.size, delivered, blocked, failed)
             delay(BROADCAST_PAUSE_MILLIS)
         }
-        return "доставлено $delivered, заблокировали бота $blocked, ошибок $failed"
+        campaigns.progress(campaign.id, ids.size, delivered, blocked, failed, finished = true)
+        val report = "доставлено $delivered, недоступны $blocked, ошибок $failed"
+        logger.info("Broadcast {}: {}", campaign.id, report)
+        try {
+            telegramClient.sendMessage(chatId = campaign.admin, text = "📣 Рассылка завершена: $report.")
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (_: Exception) {
+            // History stays available even if the administrator cannot receive a notification.
+        }
     }
 
-    // Получатели аудитории: только те, кто не заблокировал бота
-    private suspend fun recipients(audience: String): List<Long> {
-        val reachable = botUsers.findReachableIds()
-        if (audience == "all") return reachable
+    private suspend fun audienceGroups(): Map<String, List<Long>> {
         val now = Instant.now()
-        val owners = accounts.findAll().map { account -> account.ownerChatId }.toSet()
-        val active = subscriptions?.allSubscriptions().orEmpty().filterValues { value -> value.isActive(now) }
-        return reachable.filter { userId ->
-            val subscription = active[userId]
-            when (audience) {
-                "mailbox" -> userId in owners
-                "nobox" -> userId !in owners
-                "paid" -> subscription != null && subscription.source != SubscriptionSource.TRIAL
-                "trial" -> subscription?.source == SubscriptionSource.TRIAL
-                "free" -> subscription == null && !isAdmin(userId)
-                else -> false
+        val users = botUsers.all().filter { !it.blocked }
+        val owners = accounts.findAll().map { it.ownerChatId }.toSet()
+        val active = subscriptions?.allSubscriptions().orEmpty().filterValues { it.isActive(now) }
+        val result = BROADCAST_AUDIENCES.associateWith { mutableListOf<Long>() }
+        for (user in users) {
+            val id = user.userId
+            val sub = active[id]
+            val admin = isAdmin(id)
+            val lang = botUsers.language(id).name
+            val groups = buildList {
+                add("all")
+                add(if (id in owners) "mailbox" else "nobox")
+                if (!admin) {
+                    if (sub?.source == SubscriptionSource.TRIAL) add("trial")
+                    else if (sub != null) {
+                        add("paid")
+                        if (sub.plan == Plan.PRO) add("pro")
+                        if (sub.plan == Plan.BUSINESS) add("business")
+                    } else if (planOf(id, null) == Plan.FREE) {
+                        add("free")
+                        if (id in owners) add("freeMailbox")
+                    }
+                    add(if (!user.lastSeenAt.isBefore(now.minus(Duration.ofDays(7)))) "active7" else "inactive7")
+                    if (user.firstSeenAt?.let { !it.isBefore(now.minus(Duration.ofDays(7))) } == true) add("new7")
+                }
+            }
+            for (group in groups) {
+                result[group]?.add(id)
+                result["$group:$lang"]?.add(id)
             }
         }
+        return result
     }
 
     private fun planOf(userId: Long, active: Subscription?): Plan = when {
@@ -791,6 +888,7 @@ class AdminPanelService(
         const val PAYMENTS_LIMIT = 30
         const val MAX_BROADCAST_LENGTH = 4000
         const val BROADCAST_PAUSE_MILLIS = 50L
-        val BROADCAST_AUDIENCES = listOf("all", "mailbox", "nobox", "paid", "trial", "free")
+        val BROADCAST_AUDIENCES = listOf("all", "mailbox", "nobox", "paid", "trial", "free", "pro", "business",
+            "freeMailbox", "active7", "inactive7", "new7").flatMap { listOf(it, "$it:RU", "$it:EN") }
     }
 }

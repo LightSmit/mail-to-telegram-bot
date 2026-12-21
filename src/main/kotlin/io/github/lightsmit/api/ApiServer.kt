@@ -285,6 +285,10 @@ data class AdminBroadcastDto(
     val draftId: String? = null,
     val channelButton: String? = null,
     val previewToken: String? = null,
+    val scheduledAt: Long? = null,
+    val action: String? = null,
+    val templateId: String? = null,
+    val templateName: String? = null,
 )
 
 @Serializable
@@ -1222,6 +1226,7 @@ class ApiServer(
                             call.respond(panel.broadcast(
                                 call.attributes[UserIdKey], body.text, body.audience, body.test,
                                 body.draftId, body.channelButton, body.previewToken,
+                                body.scheduledAt, body.action, body.templateId, body.templateName,
                             ))
                         }
                     }

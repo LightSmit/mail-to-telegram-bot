@@ -1247,11 +1247,39 @@ const AUDIENCES: { id: string; label: string }[] = [
   { id: 'paid', label: 'Pro и Business' },
   { id: 'trial', label: 'Пробный Pro' },
   { id: 'free', label: 'Free' },
+  { id: 'freeMailbox', label: 'Free с ящиком' },
+  { id: 'pro', label: 'Pro без trial' },
+  { id: 'business', label: 'Business' },
+  { id: 'active7', label: 'Активны 7 дней' },
+  { id: 'inactive7', label: 'Неактивны 7 дней' },
+  { id: 'new7', label: 'Новые за 7 дней' },
+];
+
+interface BroadcastTemplate { id: string; name: string; text: string; button?: string | null }
+interface BroadcastCampaign {
+  id: string; text: string; audience: string; dueAt: number; createdAt: number;
+  status: string; total: number; delivered: number; blocked: number; failed: number;
+}
+const CAMPAIGN_STATUS: Record<string, string> = {
+  queued: 'В очереди', running: 'Отправляется', completed: 'Завершена',
+  interrupted: 'Прервана', cancelled: 'Отменена', missed: 'Пропущена',
+};
+const dateInput = (ms: number) => {
+  const d = new Date(ms);
+  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+const PLAN_MESSAGES = [
+  { name: 'Pro · RU', audience: 'freeMailbox:RU', text: 'Привет! Нужно получать письма сразу с нескольких адресов? В Pro можно подключить до 5 ящиков, пользоваться поиском по письмам и всеми фильтрами. Загляни в раздел «Тариф» в приложении, чтобы сравнить возможности.' },
+  { name: 'Pro · EN', audience: 'freeMailbox:EN', text: 'Hi! Need to keep up with several email addresses? Pro lets you connect up to 5 mailboxes and use email search and all filters. Open the Plan section in the app to compare the options.' },
+  { name: 'Business · RU', audience: 'pro:RU', text: 'Привет! Используешь Mail to Telegram для работы? В разделе «Тариф» можно сравнить Pro и Business и выбрать подходящий вариант для своих задач.' },
+  { name: 'Business · EN', audience: 'pro:EN', text: 'Hi! Using Mail to Telegram for work? Open the Plan section to compare Pro and Business and choose the option that fits your workflow.' },
 ];
 
 interface BroadcastInfo {
   counts: Record<string, number>;
   running: boolean;
+  templates?: BroadcastTemplate[];
+  history?: BroadcastCampaign[];
   channelUrl: string;
   draftId?: string | null;
   draftText?: string | null;
@@ -1261,6 +1289,7 @@ interface BroadcastInfo {
     button?: string | null;
     draftId?: string | null;
     plainText?: string | null;
+    scheduledAt?: number | null;
   } | null;
 }
 
@@ -1268,6 +1297,8 @@ interface BroadcastResult {
   message: string;
   success: boolean;
   previewToken?: string | null;
+  templateButton?: string | null;
+  savedTemplateId?: string | null;
 }
 
 export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBack: () => void }) {
@@ -1280,6 +1311,14 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
   const [previewToken, setPreviewToken] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [section, setSection] = useState<'compose' | 'history'>('compose');
+  const [templateName, setTemplateName] = useState('');
+  const [templateId, setTemplateId] = useState<string | null>(null);
+  const [schedule, setSchedule] = useState('');
+  const [scheduleClock, setScheduleClock] = useState(() => Date.now());
+  const [language, setLanguage] = useState('');
+  const [pendingCancel, setPendingCancel] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -1288,6 +1327,12 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
     });
     return () => { active = false; };
   }, [notify]);
+
+  useEffect(() => {
+    if (!schedule) return;
+    const timer = window.setInterval(() => setScheduleClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [schedule]);
 
   const reset = () => {
     setPreviewToken(null);
@@ -1298,7 +1343,11 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
     if (!saved || busy || (saved.draftId && saved.draftId !== info?.draftId)) return;
     if (!saved.draftId) setPlain(saved.plainText ?? '');
     setImported(!!saved.draftId);
-    setAudience(saved.audience);
+    const [group, lang] = saved.audience.split(':');
+    setAudience(group);
+    setLanguage(lang ?? '');
+    setScheduleClock(Date.now());
+    setSchedule(saved.scheduledAt ? dateInput(saved.scheduledAt) : '');
     setButton(!!saved.button);
     if (saved.button) setLabel(saved.button);
     setConfirming(false);
@@ -1314,18 +1363,29 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
   const text = imported ? info?.draftText ?? '' : plain;
   const draftId = imported ? info?.draftId : undefined;
   const counts = info?.counts ?? {};
-  const count = counts[audience] ?? 0;
+  const selectedAudience = language ? audience + ':' + language : audience;
+  const count = counts[selectedAudience] ?? 0;
+  const due = schedule ? new Date(schedule).getTime() : undefined;
+  const dateValid = due === undefined || (Number.isFinite(due) && due > scheduleClock && due <= scheduleClock + 30 * 86400000);
+  const contentReady = !!text.trim() && (!imported || !!draftId) && (!button || !!label.trim());
   const ready = !!info?.channelUrl && !!text.trim() && (!imported || !!draftId) &&
     (!button || !!label.trim()) && !busy;
-  const needsTest = (imported || button) && !previewToken;
-  const canSend = ready && !info?.running && count > 0 && !needsTest;
+  const needsTest = !previewToken;
+  const canSend = ready && dateValid && (count > 0 || due !== undefined) && !needsTest;
 
   const send = async (test: boolean) => {
     if (!ready || (!test && (!canSend || !confirming))) return;
+    const now = Date.now();
+    if (due !== undefined && (!Number.isFinite(due) || due <= now || due > now + 30 * 86400000)) {
+      setScheduleClock(now);
+      reset();
+      notify('error', 'Укажите будущую дату в пределах 30 дней.');
+      return;
+    }
     setBusy(true);
     reset();
     const result = await load<BroadcastResult>('/broadcast', notify, 'POST', {
-      text, audience, test, draftId,
+      text, audience: selectedAudience, test, draftId, scheduledAt: due,
       channelButton: button ? label.trim() : undefined,
       previewToken: test ? undefined : previewToken ?? undefined,
     });
@@ -1340,17 +1400,98 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
       setPreviewToken(result.previewToken ?? null);
       if (info) setInfo({ ...info, preview: null });
     } else {
-      setInfo(info ? { ...info, running: true, preview: null } : null);
+      await refresh();
+      setSection('history');
+      setSchedule('');
+      setTemplateId(null);
+      setTemplateName('');
       setPlain('');
       setImported(false);
       setButton(false);
     }
   };
 
+  const templateAction = async (action: string, id?: string) => {
+    if (busy) return;
+    setBusy(true);
+    reset();
+    const result = await load<BroadcastResult>('/broadcast', notify, 'POST', {
+      action, templateId: id, templateName, text, draftId,
+      channelButton: button ? label.trim() : undefined,
+    });
+    if (result?.success) {
+      notify('ok', result.message);
+      if (action === 'loadTemplate') {
+        setImported(true);
+        setPlain('');
+        setButton(!!result.templateButton);
+        if (result.templateButton) setLabel(result.templateButton);
+        setTemplateId(id ?? null);
+        setTemplateName(info?.templates?.find(t => t.id === id)?.name ?? '');
+      } else if (action === 'saveTemplate') {
+        setTemplateId(result.savedTemplateId ?? null);
+      } else if (action === 'deleteTemplate') {
+        setTemplateId(null);
+        setTemplateName('');
+      }
+      setPendingCancel(null);
+      setPendingDelete(false);
+      const value = await load<BroadcastInfo>('/broadcast', notify);
+      setInfo(value);
+    } else if (result) notify('error', result.message);
+    setBusy(false);
+  };
+  const selectPreset = (preset: typeof PLAN_MESSAGES[number]) => {
+    reset();
+    const [group, lang] = preset.audience.split(':');
+    setAudience(group);
+    setLanguage(lang);
+    setPlain(preset.text);
+    setImported(false);
+    setButton(false);
+    setTemplateId(null);
+    setPendingDelete(false);
+    setTemplateName(preset.name);
+  };
+
   return (
     <div className="screen admin-screen">
       <ScreenHeader title="Рассылка" subtitle="Сообщение от бота в личный чат" onBack={onBack} />
 
+      <div className="chips">
+        <Chip selected={section === 'compose'} onClick={() => setSection('compose')}>Редактор</Chip>
+        <Chip selected={section === 'history'} onClick={() => { setSection('history'); if (!busy) void refresh(); }}>История</Chip>
+      </div>
+      {section === 'history' ? <>
+        <button type="button" className="tinted big" disabled={busy} onClick={refresh}>Обновить историю</button>
+        {!info?.history?.length && <p className="field-hint">Новых рассылок пока нет. История до обновления не восстанавливается.</p>}
+        {info?.history?.map(item => (
+          <Group key={item.id} title={CAMPAIGN_STATUS[item.status] ?? item.status}
+            footer={item.status === 'interrupted' ? 'Отправка не повторяется автоматически. Последнее сообщение могло быть доставлено без записи результата.' : undefined}>
+            <Row title={new Date(item.dueAt).toLocaleString('ru-RU')} subtitle={item.id.slice(0, 8)} />
+            <div className="broadcast-sample"><p dir="auto">{item.text}</p></div>
+            <Row title="Аудитория" subtitle={(() => {
+              const [group, lang] = item.audience.split(':');
+              return (AUDIENCES.find(a => a.id === group)?.label ?? group) + (lang ? ' · ' + lang : '');
+            })()} />
+            {item.status !== 'queued' && <Row title={`Доставлено ${item.delivered} / ${item.total}`}
+              subtitle={`Недоступны: ${item.blocked} · Ошибки: ${item.failed}`} />}
+            {item.status === 'queued' && (pendingCancel === item.id ? <>
+              <Row title="Подтвердить отмену" danger onClick={busy ? undefined : () => templateAction('cancel', item.id)} />
+              <Row title="Назад" onClick={() => setPendingCancel(null)} />
+            </> : <Row title="Отменить рассылку" danger onClick={() => setPendingCancel(item.id)} />)}
+          </Group>
+        ))}
+      </> : <>
+      <Group title="Шаблоны">
+        <div className="admin-grant">
+          <div className="chips">
+            {PLAN_MESSAGES.map(preset => <Chip key={preset.name} selected={false} onClick={() => { if (!busy) selectPreset(preset); }}>{preset.name}</Chip>)}
+          </div>
+        </div>
+        {info?.templates?.map(t => <Row key={t.id} title={t.name} subtitle={t.text.slice(0, 70)} chevron
+          onClick={busy ? undefined : () => templateAction('loadTemplate', t.id)} />)}
+      </Group>
       {info?.preview && !previewToken && !plain && (
         <button type="button" className="tinted big" disabled={busy} onClick={resume}>Вернуться к проверенной версии</button>
       )}
@@ -1385,6 +1526,22 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
         </>
       )}
 
+      {info && <Group title="Сохранить шаблон">
+        <div className="admin-grant">
+          <label className="field">
+            <span className="field-label">Название</span>
+            <input maxLength={80} value={templateName} disabled={busy} onChange={event => setTemplateName(event.target.value)} />
+          </label>
+          <button type="button" className="tinted big" disabled={busy || !contentReady || !templateName.trim()}
+            onClick={() => templateAction('saveTemplate', templateId ?? undefined)}>{templateId ? 'Обновить шаблон' : 'Сохранить шаблон'}</button>
+          {templateId && <button type="button" className="tinted big" disabled={busy || !contentReady || !templateName.trim()}
+            onClick={() => templateAction('saveTemplate')}>Сохранить копию</button>}
+        </div>
+        {templateId && (pendingDelete ? <>
+          <Row title="Подтвердить удаление шаблона" danger onClick={busy ? undefined : () => templateAction('deleteTemplate', templateId)} />
+          <Row title="Отмена" onClick={() => setPendingDelete(false)} />
+        </> : <Row title="Удалить шаблон" danger onClick={() => setPendingDelete(true)} />)}
+      </Group>}
       {info && !info.channelUrl && <p className="field-hint">Для отправки обновите сервер до версии 1.8.</p>}
       <Group>
         <SwitchRow icon="send" iconBg="#2F6FB5" title="Кнопка канала" subtitle={info?.channelUrl}
@@ -1403,34 +1560,51 @@ export function AdminBroadcastScreen({ notify, onBack }: { notify: Notify; onBac
       <Group icon="group" title="Кому">
         <div className="admin-grant">
           <div className="chips">
+            {[['', 'Все языки'], ['RU', 'Русский'], ['EN', 'English']].map(([value, name]) =>
+              <Chip key={value} selected={language === value} onClick={() => { if (!busy) { setLanguage(value); reset(); } }}>{name}</Chip>)}
+          </div>
+        </div>
+        <div className="admin-grant">
+          <div className="chips">
             {AUDIENCES.map((item) => (
               <Chip key={item.id} selected={audience === item.id}
                 onClick={() => { if (!busy && item.id !== audience) { setAudience(item.id); reset(); } }}>
-                {item.label}{counts[item.id] !== undefined && <span className="chip-count">{counts[item.id]}</span>}
+                {item.label}{counts[language ? item.id + ':' + language : item.id] !== undefined && <span className="chip-count">{counts[language ? item.id + ':' + language : item.id]}</span>}
               </Chip>
             ))}
           </div>
         </div>
       </Group>
 
+      <Group title="Время отправки" footer="Время устройства. Получатели определяются в момент отправки. Отложить можно не более чем на 30 дней.">
+        <div className="admin-grant">
+          <label className="field">
+            <span className="field-label">Оставьте пустым для отправки сейчас</span>
+            <input type="datetime-local" value={schedule} disabled={busy} onChange={event => { setScheduleClock(Date.now()); setSchedule(event.target.value); reset(); }} />
+          </label>
+          {schedule && <button type="button" className="tinted big" disabled={busy} onClick={() => { setSchedule(''); reset(); }}>Отправить сейчас</button>}
+          {!dateValid && <p className="field-hint">Укажите будущую дату в пределах 30 дней.</p>}
+        </div>
+      </Group>
       {info?.running && <p className="field-hint">Идёт рассылка. Итог придёт в чат с ботом.</p>}
       {(!info || info.running) && <button className="tinted big" type="button" disabled={busy} onClick={refresh}>Обновить данные</button>}
-      <button type="button" className="tinted big" disabled={!ready} onClick={() => send(true)}>
+      <button type="button" className="tinted big" disabled={!ready || !dateValid} onClick={() => send(true)}>
         Отправить себе для проверки
       </button>
       {previewToken && <p className="field-hint">Тест отправлен. Проверьте его в чате с ботом перед подтверждением. Проверка действует час.</p>}
       {needsTest && ready && <p className="field-hint">Сначала отправьте эту версию себе.</p>}
 
-      <Group footer={confirming ? `Сообщение получат около ${count} чел. Отменить отправку будет нельзя.` : 'Заблокировавшие бота не получат сообщение. Итог придёт в чат.'}>
+      <Group footer={confirming ? `Сообщение получат около ${count} чел. (на текущий момент). Отменить можно до начала отправки.` : 'Заблокировавшие бота не получат сообщение. Итог придёт в чат.'}>
         {confirming && canSend ? (
           <>
-            <Row title={`Да, отправить ${count} чел.`} danger onClick={() => send(false)} />
+            <Row title={due ? "Да, запланировать" : `Да, отправить ${count} чел.`} danger onClick={() => send(false)} />
             <Row title="Отмена" accent onClick={() => setConfirming(false)} />
           </>
         ) : (
-          <Row title={`Отправить ${count} чел.`} accent onClick={canSend ? () => setConfirming(true) : undefined} />
+          <Row title={due ? `Запланировать · сейчас ${count} чел.` : `Отправить ${count} чел.`} accent onClick={canSend ? () => setConfirming(true) : undefined} />
         )}
       </Group>
+      </>}
     </div>
   );
 }
