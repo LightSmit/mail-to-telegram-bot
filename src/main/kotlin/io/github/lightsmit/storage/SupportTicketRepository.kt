@@ -132,17 +132,18 @@ internal class SupportTicketRepository(private val clock: () -> Long = System::c
         ticket to add(db, id, admin, body, now)
     }
 
-    suspend fun status(id: Long, actor: Long, admin: Boolean, reopen: Boolean): Boolean = tx { db ->
-        val ticket = find(db, id, actor, admin) ?: return@tx false
-        if (reopen && (!admin || ticket.status != "closed")) return@tx false
-        if (!reopen && ticket.status == "closed") return@tx true
+    // Return the previous ticket and whether its state actually changed, atomically.
+    suspend fun status(id: Long, actor: Long, admin: Boolean, reopen: Boolean): Pair<SupportTicket, Boolean>? = tx { db ->
+        val ticket = find(db, id, actor, admin) ?: return@tx null
+        if (reopen && (!admin || ticket.status != "closed")) return@tx null
+        if (!reopen && ticket.status == "closed") return@tx ticket to false
         db.prepareStatement("UPDATE support_tickets SET status=?,updated_at=? WHERE id=?").use { sql ->
             sql.setString(1, if (reopen) "waiting_admin" else "closed")
             sql.setLong(2, clock())
             sql.setLong(3, id)
             sql.executeUpdate()
         }
-        true
+        ticket to true
     }
 
     suspend fun delivered(message: Long, state: String) = tx { db ->

@@ -74,6 +74,51 @@ class SupportTicketServiceTest {
     }
 
     @Test
+    fun adminStatusNotificationsUseTicketLanguageAndAvoidDuplicates() = runBlocking<Unit> {
+        val desk = service()
+        val ru = assertNotNull(desk.create(1, false, false, "Help")).id
+        val en = assertNotNull(desk.create(2, false, true, "Help")).id
+        sent.clear()
+        assertFalse(desk.status(2, false, ru, false))
+        assertFalse(desk.status(2, true, ru, false))
+        assertTrue(desk.status(99, true, ru, false))
+        assertTrue(desk.status(100, true, ru, false))
+        assertTrue(desk.status(99, true, ru, true))
+        assertFalse(desk.status(99, true, ru, true))
+        assertTrue(desk.status(100, true, en, false))
+        assertTrue(desk.status(100, true, en, true))
+        assertEquals(listOf(
+            1L to "Поддержка · #$ru\n\nВаше обращение закрыто. История переписки доступна в Mini App.",
+            1L to "Поддержка · #$ru\n\nВаше обращение открыто повторно. Вы можете продолжить переписку в Mini App.",
+            2L to "Support · #$en\n\nYour ticket has been closed. You can view the conversation in Mini App.",
+            2L to "Support · #$en\n\nYour ticket has been reopened. You can continue in Mini App.",
+        ), sent)
+        assertEquals(1, desk.thread(1, false, ru)?.messages?.size)
+        assertEquals(1, desk.thread(2, false, en)?.messages?.size)
+    }
+
+    @Test
+    fun ownerClosureNotifiesOperatorOnlyOnce() = runBlocking<Unit> {
+        val desk = service()
+        val id = assertNotNull(desk.create(1, false, true, "Help")).id
+        sent.clear()
+        assertTrue(desk.status(1, false, id, false))
+        assertTrue(desk.status(1, false, id, false))
+        assertFalse(desk.status(1, false, id, true))
+        assertEquals(listOf(99L to "Поддержка · #$id\n\nПользователь закрыл обращение. История доступна в Mini App."), sent)
+    }
+
+    @Test
+    fun notificationFailureDoesNotUndoStatus() = runBlocking<Unit> {
+        val desk = SupportTicketService(99, setOf(99)) { _, _ -> error("network") }
+        val id = assertNotNull(desk.create(1, false, false, "Help")).id
+        assertTrue(desk.status(99, true, id, false))
+        assertEquals("closed", desk.thread(1, false, id)?.ticket?.status)
+        assertTrue(desk.status(99, true, id, true))
+        assertEquals("waiting_admin", desk.thread(1, false, id)?.ticket?.status)
+    }
+
+    @Test
     fun chatAndMiniAppShareTicket() = runBlocking<Unit> {
         val desk = service()
         val bot = SupportDesk(99, SupportRoutes(), ::send, { chat, text, _ -> send(chat, text) }, desk)

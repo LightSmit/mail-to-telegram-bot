@@ -50,8 +50,31 @@ class SupportTicketService(
         return deliver(id, message, ticket.userId, ticket.payment, ticket.english, admin, body)
     }
 
-    suspend fun status(actor: Long, admin: Boolean, id: Long, reopen: Boolean): Boolean =
-        allowed(actor, admin) && tickets.status(id, actor, admin, reopen)
+    suspend fun status(actor: Long, admin: Boolean, id: Long, reopen: Boolean): Boolean {
+        if (!allowed(actor, admin)) return false
+        val (ticket, changed) = tickets.status(id, actor, admin, reopen) ?: return false
+        if (!changed) return true
+        // Only notify the other participant, and only after the actual transition is committed.
+        val recipient = if (admin) ticket.userId else operator ?: return true
+        val text = if (!admin) {
+            "Поддержка · #$id\n\nПользователь закрыл обращение. История доступна в Mini App."
+        } else if (ticket.english) {
+            if (reopen) "Support · #$id\n\nYour ticket has been reopened. You can continue in Mini App."
+            else "Support · #$id\n\nYour ticket has been closed. You can view the conversation in Mini App."
+        } else {
+            if (reopen) "Поддержка · #$id\n\nВаше обращение открыто повторно. Вы можете продолжить переписку в Mini App."
+            else "Поддержка · #$id\n\nВаше обращение закрыто. История переписки доступна в Mini App."
+        }
+        try {
+            send(recipient, text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A Telegram failure must not roll back a completed status change.
+            logger.warn("Support status notification issue: {}", e.javaClass.simpleName)
+        }
+        return true
+    }
 
     private suspend fun deliver(id: Long, message: Long, user: Long, payment: Boolean, english: Boolean, admin: Boolean, body: String): SupportResult {
         val recipient = if (admin) user else checkNotNull(operator)
