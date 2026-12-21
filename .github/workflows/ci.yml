@@ -1,0 +1,108 @@
+name: Mail to Telegram CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mailbot-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Kotlin tests and distribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            build.gradle.kts
+            settings.gradle.kts
+            gradle.properties
+            gradle/wrapper/gradle-wrapper.properties
+      - name: Run tests and package the application
+        run: bash ./gradlew --no-daemon --console=plain test installDist
+      - name: Summarize test results
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          reports = sorted(Path("build/test-results/test").glob("TEST-*.xml"))
+          if not reports:
+              raise SystemExit("No Gradle test reports found")
+          suites = [ET.parse(p).getroot() for p in reports]
+          counts = {k: sum(int(s.get(k, 0)) for s in suites)
+                    for k in ("tests", "failures", "errors", "skipped")}
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              print("### Kotlin", file=output)
+              for k, v in counts.items():
+                  print(f"- {k.capitalize()} — {v}", file=output)
+          if counts["tests"] <= counts["skipped"] or counts["failures"] or counts["errors"]:
+              raise SystemExit("No active tests or failed tests")
+          PY
+
+  frontend:
+    name: Mini App lint and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund --legacy-peer-deps
+      - name: Lint
+        run: npm run lint -- --max-warnings 0
+      - name: Build TypeScript and Vite
+        run: npm run build
+      - name: Verify the entry page
+        run: test -s dist/index.html
+
+  infrastructure:
+    name: Compose and maintenance scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate Compose in a temporary directory
+        shell: bash
+        run: |
+          config_dir=$(mktemp -d)
+          trap 'rm -rf -- "$config_dir"' EXIT
+          cp compose.yaml "$config_dir/"
+          printf 'DOMAIN=ci.example.invalid\n' > "$config_dir/.env"
+          cd "$config_dir"
+          docker compose config --quiet
+      - name: Check shell syntax and cache policy with mock Docker
+        shell: bash
+        run: |
+          for file in deploy/*.sh; do bash -n "$file"; done
+          bash deploy/test-mailbot-cache.sh
+      - name: Validate systemd service and timer
+        run: systemd-analyze verify ./deploy/mailbot-cache.service ./deploy/mailbot-cache.timer
