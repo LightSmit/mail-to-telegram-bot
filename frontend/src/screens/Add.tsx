@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { t } from '../i18n'
+import { lang, t } from '../i18n'
+import { emailDomain } from '../mailboxSetup'
 import { CUSTOM_PROVIDER_ID, PROVIDERS, detectProvider, findProvider, providerTitle } from '../providers'
 import { Chip, Icon, ScreenHeader, SetupProgress } from '../ui'
 
 export type AddMode = 'forward' | 'password';
 
 interface Props {
+  draft?: { email: string; providerId: string; mode: AddMode };
   forwardingEnabled: boolean;
   busy: boolean;
   onBack: () => void;
@@ -15,11 +17,11 @@ interface Props {
 }
 
 // Шаг 1 подключения: адрес почты и способ - пересылка без пароля или пароль приложения
-export function AddScreen({ forwardingEnabled, busy, onBack, onProvider, onContinue }: Props) {
-  const [email, setEmail] = useState('');
-  const [providerId, setProviderId] = useState('');
-  const [touched, setTouched] = useState(false);
-  const [mode, setMode] = useState<AddMode>(forwardingEnabled ? 'forward' : 'password');
+export function AddScreen({ draft, forwardingEnabled, busy, onBack, onProvider, onContinue }: Props) {
+  const [email, setEmail] = useState(draft?.email ?? '');
+  const [providerId, setProviderId] = useState(draft?.providerId ?? '');
+  const [touched, setTouched] = useState(Boolean(draft));
+  const [mode, setMode] = useState<AddMode>(draft?.mode ?? (forwardingEnabled ? 'forward' : 'password'));
 
   useEffect(() => {
     if (providerId) onProvider(providerId);
@@ -27,11 +29,15 @@ export function AddScreen({ forwardingEnabled, busy, onBack, onProvider, onConti
   }, [providerId]);
 
   const changeEmail = (value: string) => {
+    if (busy) return;
     setEmail(value);
-    if (!touched) setProviderId(detectProvider(value)?.id ?? (value.includes('@') && value.split('@')[1]?.includes('.') ? CUSTOM_PROVIDER_ID : ''));
+    const domainChanged = emailDomain(email) !== emailDomain(value);
+    if (domainChanged) setTouched(false);
+    if (!touched || domainChanged) setProviderId(detectProvider(value)?.id ?? (value.includes('@') && value.split('@')[1]?.includes('.') ? CUSTOM_PROVIDER_ID : ''));
   };
 
   const pick = (id: string) => {
+    if (busy) return;
     setTouched(true);
     setProviderId(id);
   };
@@ -56,6 +62,9 @@ export function AddScreen({ forwardingEnabled, busy, onBack, onProvider, onConti
           <input
             id="add-email"
             type="email"
+            disabled={busy}
+            spellCheck={false}
+            autoCorrect="off"
             inputMode="email"
             autoComplete="email"
             autoCapitalize="none"
@@ -75,11 +84,13 @@ export function AddScreen({ forwardingEnabled, busy, onBack, onProvider, onConti
         </div>
       </section>
 
+      {email.trim() && !valid && <p className="field-hint">{lang === 'ru' ? 'Введите полный адрес почты, например name@gmail.com.' : 'Enter a complete email address, e.g. name@gmail.com.'}</p>}
+
       {forwardingEnabled && (
         <section className="group">
           <h2 className="group-title">{t.howToConnect}</h2>
           <div className="mode-cards" role="radiogroup" aria-label={t.howToConnect}>
-            <button type="button" role="radio" aria-checked={mode === 'forward'} className="mode-card" onClick={() => setMode('forward')}>
+            <button type="button" role="radio" aria-checked={mode === 'forward'} className="mode-card" disabled={busy} onClick={() => setMode('forward')}>
               <span className="mode-head">
                 <span className="radio" aria-hidden="true" />
                 <span className="mode-title">{t.modeForward}</span>
@@ -91,7 +102,7 @@ export function AddScreen({ forwardingEnabled, busy, onBack, onProvider, onConti
                 <span className="minus">{t.forwardMinus}</span>
               </span>
             </button>
-            <button type="button" role="radio" aria-checked={mode === 'password'} className="mode-card" onClick={() => setMode('password')}>
+            <button type="button" role="radio" aria-checked={mode === 'password'} className="mode-card" disabled={busy} onClick={() => setMode('password')}>
               <span className="mode-head">
                 <span className="radio" aria-hidden="true" />
                 <span className="mode-title">{t.modePassword}</span>

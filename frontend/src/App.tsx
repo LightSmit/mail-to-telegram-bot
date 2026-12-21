@@ -30,7 +30,7 @@ type Tab = 'home' | 'plan' | 'settings' | 'admin';
 
 // Экраны поверх вкладок: открываются по нажатию, «Назад» возвращает к предыдущему
 type Route =
-  | { name: 'add' }
+  | { name: 'add'; draft?: { email: string; providerId: string; mode: AddMode } }
   | { name: 'addPassword'; email: string; providerId: string }
   | { name: 'forward'; id: number }
   | { name: 'mailbox'; id: number }
@@ -70,6 +70,8 @@ function App() {
     return match ? [{ name: 'message', accountId: Number(match[1]), v: Number(match[2]), uid: Number(match[3]) }] : [];
   });
   const [busy, setBusy] = useState(false);
+  const connecting = useRef(false);
+  const accountRequest = useRef(0);
   const [sky, setSky] = useState(loadSkyEnabled);
   // Админ-панель: раздел и фильтр людей сохраняются при переходах
   const [adminSection, setAdminSection] = useState<AdminSection>('overview');
@@ -85,7 +87,9 @@ function App() {
   }, [notice]);
 
   const push = (route: Route) => setStack((current) => [...current, route]);
-  const pop = useCallback(() => setStack((current) => current.slice(0, -1)), []);
+  const pop = useCallback(() => {
+    if (!connecting.current) setStack((current) => current.slice(0, -1));
+  }, []);
   const reset = (routes: Route[] = []) => setStack(routes);
   const top = stack[stack.length - 1];
 
@@ -102,11 +106,16 @@ function App() {
     return showBackButton(pop);
   }, [top, pop]);
 
-  const fetchAccounts = (silent = false): Promise<void> => request('/accounts')
+  const fetchAccounts = (silent = false): Promise<void> => {
+    const generation = ++accountRequest.current;
+    return request('/accounts')
     .then(async (response) => {
       if (response.ok) {
-        setAccounts(await response.json());
-        setLoaded(true);
+        const result: Account[] = await response.json();
+        if (generation === accountRequest.current) {
+          setAccounts(result);
+          setLoaded(true);
+        }
       } else if (!silent) {
         notify('error', await errorText(response, t.loadMailboxesFailed));
       }
@@ -114,7 +123,8 @@ function App() {
     .catch((error: unknown) => {
       if (!silent) notify('error', describeError(error));
     })
-    .finally(() => setLoading(false));
+    .finally(() => { if (generation === accountRequest.current) setLoading(false); });
+  };
 
   const fetchPlan = (): Promise<PlanInfo | null> => request('/plan')
     .then(async (response) => {
@@ -181,20 +191,28 @@ function App() {
   // Подключение
 
   const continueAdd = async (mode: AddMode, email: string, providerId: string) => {
+    if (connecting.current) return;
     if (mode === 'password') {
-      push({ name: 'addPassword', email, providerId });
+      setStack(current => current[current.length - 1]?.name === 'add'
+        ? [...current.slice(0, -1), { name: 'add', draft: { email, providerId, mode } }, { name: 'addPassword', email, providerId }]
+        : current);
       return;
     }
+    connecting.current = true;
     setBusy(true);
     await withNotice(() => request('/accounts/forward', 'POST', { name: '', email }), t.addFailed, async (response) => {
       const added: Account = await response.json();
       await fetchAccounts(true);
+      setAccounts(current => current.some(a => a.id === added.id) ? current : [...current, added]);
       reset([{ name: 'forward', id: added.id }]);
     });
+    connecting.current = false;
     setBusy(false);
   };
 
   const addWithPassword = async (form: PasswordForm) => {
+    if (connecting.current) return;
+    connecting.current = true;
     setBusy(true);
     notify('info', t.checkingLogin);
     await withNotice(
@@ -206,6 +224,7 @@ function App() {
         reset();
       },
     );
+    connecting.current = false;
     setBusy(false);
   };
 
@@ -368,6 +387,7 @@ function App() {
       case 'add':
         return (
           <AddScreen
+            draft={route.draft}
             forwardingEnabled={forwardingEnabled}
             busy={busy}
             onBack={pop}
@@ -394,7 +414,7 @@ function App() {
 
     switch (route.name) {
       case 'forward':
-        return <ForwardSetup account={account} onBack={pop} onDone={() => reset()} />;
+        return <ForwardSetup key={account.id} account={account} onBack={pop} onDone={() => reset()} onRefresh={() => fetchAccounts()} />;
       case 'mailbox':
         return (
           <MailboxScreen

@@ -1,5 +1,6 @@
 import { feedbackEnabled, hasFeedback, saveFeedback } from '../feedback'
 import { PrivacySettings } from '../Privacy'
+import { PresentationSettings } from './PresentationSettings'
 import { openTelegramLink } from '../telegram'
 import { useEffect, useState } from 'react'
 import { lang, rememberLang, t, type Lang } from '../i18n'
@@ -159,6 +160,8 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
           <Switch checked={sky} onChange={onSky} label={t.animatedBg} />
         </Row>
       </Group>
+
+      <PresentationSettings />
 
       {newsChannel && /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(newsChannel) && (
         <Group>

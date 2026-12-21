@@ -75,6 +75,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund --legacy-peer-deps
+      - name: Test mailbox setup and Telegram presentation
+        run: node --experimental-strip-types --test tests/setup-and-presentation.test.mjs
       - name: Lint
         run: npm run lint -- --max-warnings 0
       - name: Build TypeScript and Vite

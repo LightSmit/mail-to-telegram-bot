@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import WebApp from './twa'
 import App from './App.tsx'
 import { telegramScriptLoaded } from './telegram'
+import { bindFullscreenLayout, type PresentationApi } from './presentation'
 import { lang } from './i18n'
 import { PrivacyGate } from './Privacy'
 import { startPrivacy } from './privacyLock'
@@ -11,6 +12,7 @@ import './controls.css'
 import './details.css'
 import './surfaces.css'
 import './admin.css'
+import './presentation.css'
 import './controls'
 
 document.documentElement.lang = lang;
@@ -19,6 +21,7 @@ document.documentElement.lang = lang;
 if (telegramScriptLoaded) {
   WebApp.ready();
   WebApp.expand();
+  bindFullscreenLayout(WebApp as unknown as PresentationApi, document.documentElement);
 
   // Светлая или темная тема Telegram: от нее зависит оттенок фирменного цвета
   const applyScheme = () => {

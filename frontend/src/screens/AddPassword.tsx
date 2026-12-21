@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { t } from '../i18n'
+import { useEffect, useState } from 'react'
+import { lang, t } from '../i18n'
 import { CUSTOM_PROVIDER_ID, CUSTOM_STEPS, PROVIDERS, findProvider, providerHint, providerSteps, providerTitle, stepKey, stepUrl } from '../providers'
 import { openLink } from '../telegram'
+import { normalizeImapHost } from '../mailboxSetup'
 import { Chip, Icon, ScreenHeader, SetupProgress } from '../ui'
 
 export interface PasswordForm {
@@ -25,6 +26,13 @@ interface Props {
 export function AddPassword({ email, initialProviderId, forwardingEnabled, busy, onBack, onSubmit, onSwitchToForward }: Props) {
   const [providerId, setProviderId] = useState(initialProviderId || CUSTOM_PROVIDER_ID);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const changeProvider = (id: string) => {
+    if (busy || id === providerId) return;
+    setProviderId(id);
+    setPassword('');
+    setShowPassword(false);
+  };
   const [name, setName] = useState('');
   const [customHost, setCustomHost] = useState('');
 
@@ -32,12 +40,19 @@ export function AddPassword({ email, initialProviderId, forwardingEnabled, busy,
   const custom = !provider;
   const steps = provider ? providerSteps(provider) : CUSTOM_STEPS;
   const host = provider ? provider.host : customHost.trim();
-  const ready = password.trim().length > 0 && host.length > 0;
+  const normalizedHost = normalizeImapHost(host);
+  const ready = password.trim().length > 0 && normalizedHost !== null;
+
+  useEffect(() => {
+    const hide = () => { if (document.hidden) setShowPassword(false); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!ready || busy) return;
-    onSubmit({ email, host, password: password.trim(), name: name.trim() });
+    if (!ready || busy || !normalizedHost) return;
+    onSubmit({ email, host: normalizedHost, password: password.trim(), name: name.trim() });
   };
 
   return (
@@ -48,9 +63,9 @@ export function AddPassword({ email, initialProviderId, forwardingEnabled, busy,
 
       <div className="chips-row">
         {PROVIDERS.map((item) => (
-          <Chip key={item.id} selected={providerId === item.id} onClick={() => setProviderId(item.id)}>{providerTitle(item)}</Chip>
+          <Chip key={item.id} selected={providerId === item.id} onClick={() => changeProvider(item.id)}>{providerTitle(item)}</Chip>
         ))}
-        <Chip selected={custom} onClick={() => setProviderId(CUSTOM_PROVIDER_ID)}>{t.otherProvider}</Chip>
+        <Chip selected={custom} onClick={() => changeProvider(CUSTOM_PROVIDER_ID)}>{t.otherProvider}</Chip>
       </div>
 
       <ol className="steps-card">
@@ -76,25 +91,30 @@ export function AddPassword({ email, initialProviderId, forwardingEnabled, busy,
           <>
             <label htmlFor="imap-host" className="group-title">{t.imapServer}</label>
             <div className="input-box">
-              <input id="imap-host" placeholder="imap.example.com" autoCapitalize="none" value={customHost} onChange={(e) => setCustomHost(e.target.value)} />
+              <input id="imap-host" placeholder="imap.example.com" autoCapitalize="none" disabled={busy} autoCorrect="off" spellCheck={false} value={customHost} onChange={(e) => { setCustomHost(e.target.value); setPassword(''); setShowPassword(false); }} />
             </div>
+            <p className="group-footer">{lang === 'ru' ? 'Имя IMAP-сервера без https:// и порта. SSL, порт 993.' : 'IMAP hostname without https:// or a port. SSL, port 993.'}</p>
           </>
         )}
         <label htmlFor="app-password" className="group-title">{t.appPasswordLabel}</label>
         <div className="input-box">
           <input
             id="app-password"
-            type="password"
+            type={showPassword ? "text" : "password"}
+            disabled={busy}
+            spellCheck={false}
+            autoCapitalize="none"
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          <button type="button" className="text-button password-visibility" disabled={busy} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? (lang === 'ru' ? 'Скрыть' : 'Hide') : (lang === 'ru' ? 'Показать' : 'Show')}</button>
         </div>
         {provider && <p className="group-footer">{providerHint(provider)}</p>}
 
         <label htmlFor="mailbox-name" className="group-title">{t.nameLabel} <span className="optional">{t.optional}</span></label>
         <div className="input-box">
-          <input id="mailbox-name" placeholder={t.namePlaceholder} value={name} onChange={(e) => setName(e.target.value)} />
+          <input id="mailbox-name" disabled={busy} placeholder={t.namePlaceholder} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
       </section>
 
@@ -103,7 +123,7 @@ export function AddPassword({ email, initialProviderId, forwardingEnabled, busy,
           {busy ? t.checkingShort : t.connect}
         </button>
         {forwardingEnabled && (
-          <button type="button" className="text-button" onClick={onSwitchToForward}>{t.cantConnect}</button>
+          <button type="button" className="text-button" disabled={busy} onClick={onSwitchToForward}>{t.cantConnect}</button>
         )}
       </div>
     </form>

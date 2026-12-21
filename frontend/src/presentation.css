@@ -1,0 +1,33 @@
+.password-visibility { flex: 0 0 auto; white-space: nowrap; padding-inline: 8px; }
+:root[data-mail-fullscreen='true'] {
+  --mail-safe-top: max(env(safe-area-inset-top, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+  --mail-safe-bottom: max(env(safe-area-inset-bottom, 0px), calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px)));
+  --mail-safe-left: max(env(safe-area-inset-left, 0px), calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)));
+  --mail-safe-right: max(env(safe-area-inset-right, 0px), calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)));
+}
+:root[data-mail-fullscreen='true'] .app {
+  padding: calc(12px + var(--mail-safe-top)) calc(16px + var(--mail-safe-right)) calc(24px + var(--mail-safe-bottom)) calc(16px + var(--mail-safe-left));
+}
+:root[data-mail-fullscreen='true'] .tab-layout {
+  padding: var(--mail-safe-top) var(--mail-safe-right) calc(9px + var(--mail-safe-bottom)) var(--mail-safe-left);
+}
+:root[data-mail-fullscreen='true'] .tab-layout > .app.with-tabs { padding: 12px 16px 14px; }
+:root[data-mail-fullscreen='true'] .toast {
+  top: calc(12px + var(--mail-safe-top));
+  left: calc(50% + (var(--mail-safe-left) - var(--mail-safe-right)) / 2);
+  width: min(528px, calc(100% - 24px - var(--mail-safe-left) - var(--mail-safe-right)));
+}
+:root[data-mail-fullscreen='true'] .sheet {
+  padding: 8px calc(16px + var(--mail-safe-right)) calc(16px + var(--mail-safe-bottom)) calc(16px + var(--mail-safe-left));
+  max-height: calc(100dvh - var(--mail-safe-top));
+  overflow-y: auto;
+}
+:root[data-mail-fullscreen='true'] .file-viewer-bar {
+  padding: calc(8px + var(--mail-safe-top)) calc(8px + var(--mail-safe-right)) 8px calc(8px + var(--mail-safe-left));
+}
+:root[data-mail-fullscreen='true'] .file-viewer-body { padding: 0 var(--mail-safe-right) var(--mail-safe-bottom) var(--mail-safe-left); }
+:root[data-mail-fullscreen='true'] .privacy-gate {
+  padding: calc(24px + var(--mail-safe-top)) calc(16px + var(--mail-safe-right)) calc(24px + var(--mail-safe-bottom)) calc(16px + var(--mail-safe-left));
+}
+:root[data-mail-fullscreen='true'] .bottom-actions.sticky { padding-bottom: calc(12px + var(--mail-safe-bottom)); }
+.address-value { user-select: text; -webkit-user-select: text; }
