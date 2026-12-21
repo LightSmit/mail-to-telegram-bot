@@ -32,9 +32,10 @@ interface Props {
   sky: boolean;
   onSky: (enabled: boolean) => void;
   onDeleteAll: () => Promise<boolean>;
+  onSupport: () => void;
 }
 
-export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteAll }: Props) {
+export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteAll, onSupport }: Props) {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const supportBot = settings?.supportBot;
   const newsChannel = settings?.newsChannel;
@@ -172,8 +173,9 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
       )}
 
       <Group icon="send" title={lang === 'ru' ? 'Поддержка' : 'Support'}>
+        <Row accent title={lang === 'ru' ? 'Мои обращения' : 'My tickets'} onClick={onSupport} />
         {supportBot && /^[a-zA-Z0-9_]{5,32}$/.test(supportBot) ? (
-          <Row accent title={lang === 'ru' ? 'Написать в поддержку' : 'Contact support'}
+          <Row accent title={lang === 'ru' ? 'Написать в чате' : 'Contact support in chat'}
             subtitle={lang === 'ru' ? 'Ответ придёт в чат с ботом' : 'Replies arrive in the bot chat'}
             onClick={() => openTelegramLink(`https://t.me/${supportBot}?start=support`)} />
         ) : (

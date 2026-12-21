@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { SupportScreen } from './Support'
 import { MailLoading } from '../MailLoading'
 import { errorText, request } from '../api'
 import { openTelegramLink } from '../telegram'
@@ -87,7 +88,7 @@ interface UserCard {
   funnel: AdminEvent[];
 }
 
-export type AdminSection = 'overview' | 'users' | 'funnel' | 'analytics' | 'system' | 'money';
+export type AdminSection = 'overview' | 'users' | 'funnel' | 'analytics' | 'system' | 'money' | 'support';
 export type UserFilter = 'all' | 'paid' | 'free' | 'nobox' | 'errors';
 
 const PLAN_NAMES: Record<string, string> = { FREE: 'Free', PRO: 'Pro', BUSINESS: 'Business' };
@@ -169,6 +170,7 @@ const SECTIONS: { id: AdminSection; label: string; icon: IconName }[] = [
   { id: 'analytics', icon: 'dashboard', label: 'Аналитика' },
   { id: 'system', icon: 'pulse', label: 'Система' },
   { id: 'money', icon: 'wallet', label: 'Деньги' },
+  { id: 'support', icon: 'send', label: 'Поддержка' },
 ];
 
 /** Вкладка «Админ»: обзор, люди, воронка, система, деньги. */
@@ -203,6 +205,8 @@ export function AdminTab({ section, onSection, filter, onFilter, onOpenUser, onB
         return <AdminAnalytics notify={notify} />;
       case 'system':
         return <AdminSystem notify={notify} onOpenUser={onOpenUser} />;
+      case 'support':
+        return <SupportScreen admin notify={notify} />;
       case 'money':
         return <AdminMoney notify={notify} onOpenUser={onOpenUser} />;
     }

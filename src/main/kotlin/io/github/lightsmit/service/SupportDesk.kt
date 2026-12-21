@@ -13,6 +13,7 @@ internal class SupportDesk(
     private val routes: SupportRoutes,
     private val send: suspend (Long, String) -> Long,
     private val prompt: suspend (Long, String, String) -> Long,
+    private val tickets: SupportTicketService? = null,
 ) {
     private val logger = LoggerFactory.getLogger(SupportDesk::class.java)
     private val questions = RateLimiter(5, 600)
@@ -69,6 +70,18 @@ internal class SupportDesk(
                 return true
             }
             val answering = chat == operator
+            if (tickets != null && (!answering || route.ticketId != null)) {
+                val result = if (route.ticketId == null) tickets.create(chat, route.payment, route.english, body)
+                    else tickets.reply(chat, answering, route.ticketId, body)
+                if (result == null) {
+                    send(chat, tr("Обращение закрыто или достигнут лимит. Откройте Mini App или /support.", "Ticket closed or rate limit reached. Open the Mini App or /support."))
+                } else {
+                    val note = if (result.delivery == "sent") tr("Сообщение сохранено и отправлено.", "Message saved and sent.")
+                        else tr("Сообщение сохранено. Доставка в чат не подтверждена; история доступна в Mini App.", "Message saved. Chat delivery not confirmed; history is in the Mini App.")
+                    send(chat, "#${result.id} · $note")
+                }
+                return true
+            }
             if (!answering && !questions.tryAcquire(chat)) {
                 send(chat, slow)
                 return true

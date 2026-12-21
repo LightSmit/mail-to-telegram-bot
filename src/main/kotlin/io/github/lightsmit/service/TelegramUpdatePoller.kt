@@ -64,6 +64,7 @@ class TelegramUpdatePoller(
     // Имя бота для реферальной ссылки
     private val botUsername: suspend () -> String? = { null },
     private val supportAdminId: Long? = null,
+    private val supportTickets: SupportTicketService? = null,
     private val mobileAuth: io.github.lightsmit.api.MobileAuth? = null,
 ) {
 
@@ -76,6 +77,7 @@ class TelegramUpdatePoller(
             routes = io.github.lightsmit.storage.SupportRoutes(),
             send = controlClient::sendMessage,
             prompt = controlClient::sendMessageForceReply,
+            tickets = supportTickets,
         )
     }
 

@@ -35,6 +35,8 @@ import io.github.lightsmit.service.NotificationSettings
 import io.github.lightsmit.service.NotificationSettingsService
 import io.github.lightsmit.service.UpdatePasswordResult
 import io.github.lightsmit.service.UserDataService
+import io.github.lightsmit.service.SupportTicketService
+import io.github.lightsmit.service.SupportWrite
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
@@ -389,6 +391,7 @@ class ApiServer(
     // Mini App открывается с того же адреса, что и /api, CORS ему не нужен
     private val corsOrigins: List<String> = emptyList(),
     private val mobileAuth: MobileAuth? = null,
+    private val supportTickets: SupportTicketService? = null,
 ) {
     // Подписанные ссылки на вложения писем
     private val fileTokens = FileTokens()
@@ -1114,6 +1117,69 @@ class ApiServer(
                         } catch (exception: Exception) {
                             call.application.environment.log.warn("Share preparation failed: {}", exception.javaClass.simpleName)
                             call.respond(HttpStatusCode.BadGateway, mapOf("error" to call.texts.browseFailed))
+                        }
+                    }
+
+                    route("/support/tickets") {
+                        fun ApplicationCall.supportAdmin() = request.queryParameters["admin"] == "1"
+                        suspend fun ApplicationCall.desk(): SupportTicketService? {
+                            val service = supportTickets
+                            if (service == null || !service.allowed(attributes[UserIdKey], supportAdmin())) {
+                                respond(HttpStatusCode.Forbidden, mapOf("error" to texts.unavailable))
+                                return null
+                            }
+                            return service
+                        }
+
+                        get {
+                            val service = call.desk() ?: return@get
+                            val filter = call.request.queryParameters["status"] ?: "all"
+                            val query = call.request.queryParameters["q"].orEmpty().trim().removePrefix("#")
+                            val offset = call.request.queryParameters["offset"]?.toIntOrNull() ?: 0
+                            if (filter !in setOf("all", "open", "waiting_admin", "waiting_user", "closed") ||
+                                (query.isNotEmpty() && query.toLongOrNull() == null) || offset !in 0..100000) {
+                                return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.badRequest))
+                            }
+                            call.respond(service.list(call.attributes[UserIdKey], call.supportAdmin(), filter, query, offset))
+                        }
+
+                        post {
+                            val service = call.desk() ?: return@post
+                            val body = call.receive<SupportWrite>()
+                            val result = service.create(call.attributes[UserIdKey], body.payment, call.attributes[LangKey] == Lang.EN, body.text)
+                            if (result == null) call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.unavailable))
+                            else call.respond(result)
+                        }
+
+                        route("/{id}") {
+                            get {
+                                val service = call.desk() ?: return@get
+                                val id = call.parameters["id"]?.toLongOrNull()
+                                val thread = id?.let { service.thread(call.attributes[UserIdKey], call.supportAdmin(), it) }
+                                if (thread == null) call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
+                                else call.respond(thread)
+                            }
+
+                            post("/reply") {
+                                val service = call.desk() ?: return@post
+                                val id = call.parameters["id"]?.toLongOrNull()
+                                    ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.badRequest))
+                                val body = call.receive<SupportWrite>()
+                                val result = service.reply(call.attributes[UserIdKey], call.supportAdmin(), id, body.text)
+                                if (result == null) call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.unavailable))
+                                else call.respond(result)
+                            }
+
+                            post("/status/{action}") {
+                                val service = call.desk() ?: return@post
+                                val id = call.parameters["id"]?.toLongOrNull()
+                                val action = call.parameters["action"]
+                                if (id == null || action !in setOf("close", "reopen") ||
+                                    !service.status(call.attributes[UserIdKey], call.supportAdmin(), id, action == "reopen")) {
+                                    return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.badRequest))
+                                }
+                                call.respond(HttpStatusCode.NoContent)
+                            }
                         }
                     }
 

@@ -436,7 +436,12 @@ fun main() = runBlocking {
     val mobileAuth = Environment.get("MOBILE_BETA_OWNER_ID")?.toLongOrNull()?.takeIf { it > 0 }
         ?.let { io.github.lightsmit.api.MobileAuth(it) }
 
+    val supportTickets = io.github.lightsmit.service.SupportTicketService(
+        supportAdminId, adminChatIds, telegramControlClient::sendMessage,
+    )
+
     val apiServer = ApiServer(
+        supportTickets = supportTickets,
         mobileAuth = mobileAuth,
         port = Environment.get("API_PORT")?.toIntOrNull() ?: 8080,
         botToken = telegramToken,
@@ -547,6 +552,7 @@ fun main() = runBlocking {
             botUsers = botUserRepository,
             adminService = adminService,
             supportAdminId = supportAdminId,
+            supportTickets = supportTickets,
             userData = userDataService,
             subscriptions = subscriptionService,
             invoiceLinks = invoiceLinks,
