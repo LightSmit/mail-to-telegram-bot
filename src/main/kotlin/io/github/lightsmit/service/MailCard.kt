@@ -2,6 +2,8 @@ package io.github.lightsmit.service
 
 import io.github.lightsmit.telegram.BotEmoji
 import io.github.lightsmit.i18n.Texts
+import io.github.lightsmit.i18n.Lang
+import io.github.lightsmit.mail.MailRisk
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -31,6 +33,8 @@ private fun splitSender(sender: String): Pair<String, String>? {
     return name to match.groupValues[2]
 }
 
+private val simpleLabel = Regex("""[\p{L}\p{M}][\p{L}\p{M} '’&-]{0,47}""")
+
 internal fun mailCard(
     t: Texts,
     mailbox: String,
@@ -41,9 +45,11 @@ internal fun mailCard(
     files: Int?,
     vip: Boolean = false,
     code: String? = null,
+    privacy: CardPrivacy = CardPrivacy.FULL,
+    risks: Set<MailRisk> = emptySet(),
 ): MailCard {
     val text = StringBuilder()
-    val icons = mutableListOf(0)
+    val icons = mutableListOf<Int>()
     val entities = buildJsonArray {
         fun styled(type: String, value: String) {
             val offset = text.length
@@ -53,6 +59,41 @@ internal fun mailCard(
                 put("offset", offset)
                 put("length", value.length)
             })
+        }
+        val ru = t === Lang.RU.texts
+        if (risks.isNotEmpty()) {
+            icons.add(text.length)
+            text.append("⚠️  ")
+            styled("bold", if (ru) "Возможен фишинг" else "Possible phishing")
+            if (privacy == CardPrivacy.FULL) {
+                val reason = when (risks.first()) {
+                    MailRisk.BRAND -> if (ru) "Необычный домен для указанного сервиса" else "Unusual sender domain for this service"
+                    MailRisk.SENDER -> if (ru) "Домен в имени отличается от адреса отправителя" else "Sender name and address show different domains"
+                    MailRisk.DOMAIN -> if (ru) "В домене смешаны кириллица и латиница" else "A domain mixes Cyrillic and Latin letters"
+                    MailRisk.TARGET -> if (ru) "Ссылка ведёт на другой домен" else "Link label and destination differ"
+                    MailRisk.USERINFO -> if (ru) "В адресе ссылки есть данные перед знаком @" else "A link contains user information before @"
+                    MailRisk.NUMERIC -> if (ru) "Ссылка ведёт на числовой IP-адрес" else "A link points to a numeric IP address"
+                }
+                text.append('\n').append(reason)
+            }
+            text.append("\n\n")
+        }
+        icons.add(text.length)
+        if (privacy != CardPrivacy.FULL) {
+            text.append(if (privacy == CardPrivacy.PRIVATE) "🔐  " else "✉️  ")
+            styled("bold", if (ru) "Новое письмо" else "New email")
+            text.append('\n')
+            if (privacy == CardPrivacy.COMPACT) {
+                splitSender(sender.header(800))?.first?.takeIf(simpleLabel::matches)?.let {
+                    text.append(t.labelFrom).append("  ").appendLine(it)
+                }
+                mailbox.trim().takeIf(simpleLabel::matches)?.let {
+                    text.append(if (ru) "Ящик  " else "Mailbox  ").appendLine(it)
+                }
+            }
+            text.appendLine(if (ru) "Откройте письмо в мини-приложении." else "Open the email in the Mini App.")
+            styled("italic", date)
+            return@buildJsonArray
         }
         val rawSender = sender.header(800).ifBlank { t.unknownSender }
         val contact = splitSender(rawSender)

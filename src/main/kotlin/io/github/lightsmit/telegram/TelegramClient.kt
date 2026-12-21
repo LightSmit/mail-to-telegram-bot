@@ -176,7 +176,7 @@ class TelegramClient(
         entities: JsonArray? = null,
         menu: Boolean = false,
     ): Long {
-        require(buttons.isNotEmpty()) { "At least one Telegram button is required" }
+        // У конфиденциальной карточки без Mini App нет кнопок.
         return extractMessageId(submitText(
             chatId, text, buttons = buttons, perRow = perRow, silent = silent, entities = entities, menu = menu,
         ))
@@ -293,9 +293,7 @@ class TelegramClient(
         buttons: List<TelegramInlineButton>,
         entities: JsonArray? = null,
     ) {
-        require(buttons.isNotEmpty()) {
-            "At least one Telegram button is required"
-        }
+        // У конфиденциальной карточки без Mini App нет кнопок.
 
         require(fitsSingleTextMessage(text)) {
             "Telegram message text exceeds the edit limit"

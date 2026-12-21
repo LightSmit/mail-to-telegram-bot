@@ -205,6 +205,13 @@ class TelegramUpdatePoller(
             t = textsFor(account.ownerChatId, null)
         }
 
+        if (!forwardingService.allowChatActions(account, request.uidValidity, request.uid)) {
+            val hint = if (t === io.github.lightsmit.i18n.Lang.RU.texts)
+                "Для просмотра письма откройте мини-приложение." else "Open the Mini App to view this email."
+            answerSafely(update.callbackQueryId, hint, showAlert = true)
+            return
+        }
+
         if (inGroup && request.action == MailViewAction.REPLY) {
             answerSafely(update.callbackQueryId, t.replyDisabled, showAlert = true)
             return

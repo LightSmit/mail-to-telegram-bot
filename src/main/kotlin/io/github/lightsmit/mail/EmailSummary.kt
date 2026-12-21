@@ -17,4 +17,5 @@ data class EmailSummary(
     val isBulk: Boolean = false,
     // Ссылка отписки из заголовков рассылки (только https)
     val unsubscribe: UnsubscribeLink? = null,
+    val risks: Set<MailRisk> = emptySet(),
 )

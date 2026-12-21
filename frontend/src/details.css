@@ -153,3 +153,18 @@
 .mail-url-list input { width: 100%; font-size: 16px; padding: 10px; color: var(--text); background: var(--bg); border: 0; border-radius: 12px; user-select: text; -webkit-user-select: text; }
 .mail-url-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 5px; }
 .mail-url-actions button { flex: 1 1 auto; }
+
+.mail-risk {
+  margin: 14px 0;
+  padding: 14px 16px;
+  color: var(--text);
+  background: rgba(235, 155, 44, .12);
+  border: 1px solid rgba(224, 146, 34, .55);
+  border-radius: 18px;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.mail-risk strong { font-size: 17px; }
+.mail-risk ul { padding-inline-start: 20px; margin: 8px 0; }
+.mail-risk li + li { margin-top: 5px; }

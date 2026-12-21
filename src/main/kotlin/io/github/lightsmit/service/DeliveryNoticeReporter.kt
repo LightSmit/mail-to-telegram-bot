@@ -28,6 +28,7 @@ class DeliveryNoticeReporter(
     private val sender: DeliveryNoticeSender,
     private val healthy: () -> Boolean = { BotHealth.healthy() },
     private val interval: Duration = Duration.ofMinutes(1),
+    private val privacy: suspend (Long) -> CardPrivacy = { CardPrivacy.FULL },
 ) {
     private val logger = LoggerFactory.getLogger(DeliveryNoticeReporter::class.java)
 
@@ -58,7 +59,11 @@ class DeliveryNoticeReporter(
             if (owner == null) return@forEach
             val reported = try {
                 val t = sender.texts(owner.chatId)
-                val lines = items.take(MAX_LINES).map { item -> describe(item, owner) }
+                val mode = privacy(owner.chatId)
+                val lines = items.take(MAX_LINES).map { item ->
+                    if (maxOf(item.cardPrivacy, mode) == CardPrivacy.FULL) describe(item, owner)
+                    else if (t === io.github.lightsmit.i18n.Lang.RU.texts) "Новое письмо" else "New email"
+                }
                 sender.send(owner.chatId, t.deliveryNotice(lines, more = items.size - lines.size), t.openApp)
                 true
             } catch (exception: CancellationException) {

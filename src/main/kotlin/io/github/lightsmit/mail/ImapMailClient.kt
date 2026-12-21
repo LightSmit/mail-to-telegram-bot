@@ -240,6 +240,7 @@ class ImapMailClient(
             sentAt = message.sentDate?.toInstant(),
             receivedAt = message.receivedDate?.toInstant(),
             body = content.body,
+            risks = content.risks + MailChecks.sender(formatSender(message)),
             attachments = content.attachments,
             skippedAttachments = content.skippedAttachments,
             senderAddress = senderAddress(message),
@@ -682,6 +683,7 @@ class ImapMailClient(
             attachments = EmailContentExtractor.attachmentNames(message),
             seen = seen,
             html = EmailHtml.view(message),
+            risks = content.risks + MailChecks.sender(formatSender(message)),
         )
     }
 

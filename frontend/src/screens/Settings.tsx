@@ -9,6 +9,13 @@ import { Group, Icon, Row, ScreenHeader, Switch, SwitchRow } from '../ui'
 // Варианты сводки в том же порядке, что и t.digestOptions
 const DIGEST_HOURS = [0, 1, 3, 6, 12, 24];
 
+const ru = lang === 'ru';
+const privacyModes = [
+  ['FULL', ru ? 'Полное' : 'Full', ru ? 'Тема, адреса, кнопки и доступные коды' : 'Subject, addresses, actions and available codes'],
+  ['COMPACT', ru ? 'Сокращённое' : 'Compact', ru ? 'Имена отправителя и ящика, если доступны, и дата' : 'Sender and mailbox names when available, plus date'],
+  ['PRIVATE', ru ? 'Конфиденциальное' : 'Private', ru ? 'Только факт получения и дата' : 'Only a new mail alert and date'],
+] as const;
+
 function browserTimezone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Moscow';
@@ -32,6 +39,7 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
   const newsChannel = settings?.newsChannel;
   const [haptics, setHaptics] = useState(feedbackEnabled);
   const [dirty, setDirty] = useState(false);
+  const [privacyDirty, setPrivacyDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -42,9 +50,10 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
   }, []);
 
   const update = (patch: Partial<NotificationSettings>) => {
-    if (!settings) return;
+    if (!settings || saving) return;
     setSettings({ ...settings, ...patch });
     setDirty(true);
+    if (patch.cardPrivacy) setPrivacyDirty(true);
   };
 
   const submit = async () => {
@@ -56,6 +65,7 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
     if (saved) {
       setSettings(saved);
       setDirty(false);
+      setPrivacyDirty(false);
     }
   };
 
@@ -79,6 +89,22 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
 
       {settings && (
         <>
+          {settings.cardPrivacy && (
+            <Group icon="lock" title={ru ? 'Содержимое уведомлений' : 'Notification content'}
+              footer={ru
+                ? 'Для новых писем во всех ящиках, включая группы. Старые сообщения останутся в чате. В двух скрытых режимах письмо открывается только владельцем в приложении. Предупреждения о фишинге остаются.'
+                : 'Applies to new mail across all mailboxes, including groups. Existing messages remain visible. In Compact and Private, only the owner can open mail in the app. Phishing warnings stay on.'}>
+              {privacyModes.map(([value, name, hint]) => (
+                <Row key={value} title={name} subtitle={hint} onClick={saving ? undefined : () => update({ cardPrivacy: value })}>
+                  {settings.cardPrivacy === value && <span className="row-check"><Icon name="check" size={18} /></span>}
+                </Row>
+              ))}
+              {privacyDirty && (
+                <Row accent title={saving ? t.saving : t.save} onClick={saving ? undefined : submit} />
+              )}
+            </Group>
+          )}
+
           <Group icon="bell" title={t.howToSend} footer={settings.digestHours > 0 ? t.digestOnHint : t.digestOffHint}>
             {DIGEST_HOURS.map((hours, index) => (
               <Row key={hours} title={t.digestOptions[index]} onClick={() => update({ digestHours: hours })}>
@@ -101,7 +127,7 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
             )}
           </Group>
 
-          {dirty && (
+          {dirty && !privacyDirty && (
             <button type="button" className="primary big" disabled={saving} onClick={submit}>
               {saving ? t.saving : t.save}
             </button>

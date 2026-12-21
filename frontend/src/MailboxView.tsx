@@ -57,6 +57,25 @@ interface MailPage {
   serverPhase?: boolean;
 }
 
+const ru = lang === 'ru';
+const reasons: Record<string, string> = {
+  BRAND: ru ? 'Для указанного сервиса у отправителя необычный домен.' : 'The sender domain is unusual for the named service.',
+  SENDER: ru ? 'Домен в имени отличается от адреса отправителя.' : 'The name and address show different domains.',
+  DOMAIN: ru ? 'В одной части домена смешаны кириллица и латиница.' : 'A domain label mixes Cyrillic and Latin letters.',
+  TARGET: ru ? 'Адрес в тексте ссылки отличается от сайта, куда она ведёт.' : 'A link points to a different domain than its label.',
+  USERINFO: ru ? 'В ссылке есть данные перед знаком @. Сайт указан после него.' : 'A URL includes data before @. The host comes after it.',
+  NUMERIC: ru ? 'Ссылка ведёт на числовой IP-адрес.' : 'A link points to a numeric IP address.',
+};
+
+function MailWarning({ risks }: { risks?: string[] }) {
+  if (!risks?.length) return null;
+  return <aside className="mail-risk" role="note">
+    <strong>{ru ? '⚠ Возможен фишинг' : '⚠ Possible phishing'}</strong>
+    <ul>{risks.map(key => <li key={key}>{reasons[key] ?? key}</li>)}</ul>
+    <span>{ru ? 'Проверьте отправителя. Если сомневаетесь, откройте сайт сервиса вручную.' : 'Check the sender. If unsure, go to the service directly.'}</span>
+  </aside>;
+}
+
 interface MailMessage {
   uid: number;
   from: string;
@@ -70,6 +89,8 @@ interface MailMessage {
   starred?: boolean;
   // Очищенный HTML письма (вид с оформлением)
   html?: string | null;
+  risks?: string[];
+  hideChatActions?: boolean;
 }
 
 // Вложение, готовое к скачиванию: ссылка живет 15 минут
@@ -532,6 +553,7 @@ interface MessageProps {
 
 export function MessageView({ accountId, folder, uid, uidValidity, request, onBack, onChanged, forward = false }: MessageProps) {
   const [message, setMessage] = useState<MailMessage | null>(null);
+  const caution = Boolean(message?.risks?.length);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -634,6 +656,10 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
   // Запасной путь - файлы в чат с ботом, но один раз: повторные нажатия не дублируют их
   const sentToChat = useRef(false);
   const toChatOnce = async (text: string) => {
+    if (message?.hideChatActions) {
+      setStatus(ru ? 'Этот клиент не поддерживает действие. Отправка в чат отключена в настройках уведомлений.' : 'Unsupported here. Sending files to chat is disabled in notification settings.');
+      return;
+    }
     if (!sentToChat.current) {
       await sendAttachments();
       sentToChat.current = true;
@@ -643,7 +669,7 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
 
   // Сначала выбор чата Telegram; старый клиент - системное «Поделиться», затем чат с ботом
   const share = (index: number, name: string) => withFile(index, name, async (file) => {
-    try {
+    if (!message?.hideChatActions) try {
       const response = await request(`${base}/files/${file.index}/share?v=${uidValidity}`, 'POST', undefined, MAIL_TIMEOUT_MS);
       if (response.ok) {
         const { id } = await response.json() as { id: string };
@@ -712,6 +738,7 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
             <StarButton starred={message.starred === true} disabled={busy} onClick={toggleStar} />
           </div>
           <LetterHeader key={message.uid} message={message} />
+          <MailWarning risks={message.risks} />
 
           {message.attachments.length > 0 && folder === 'inbox' && (
             <ul className="message-files">
@@ -767,7 +794,7 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
                 {message.seen ? t.markUnread : t.markRead}
               </button>
             )}
-            {folder === 'inbox' && message.attachments.length > 0 && (
+            {folder === 'inbox' && !message.hideChatActions && message.attachments.length > 0 && (
               <button type="button" className="secondary" disabled={busy} onClick={sendAttachments}>
                 {t.attachmentsToChat}
               </button>
@@ -792,8 +819,8 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
             </div>
           )}
           {message.html && !plain
-            ? <MailHtml html={message.html} />
-            : <MailText text={message.body ?? t.noText} />}
+            ? <MailHtml html={message.html} caution={caution} />
+            : <MailText text={message.body ?? t.noText} caution={caution} />}
         </article>
       )}
     </div>

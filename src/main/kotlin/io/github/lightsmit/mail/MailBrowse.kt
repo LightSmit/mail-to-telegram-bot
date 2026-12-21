@@ -61,6 +61,7 @@ data class MailMessageView(
     val starred: Boolean = false,
     // Очищенный HTML письма для просмотра с оформлением (null - только текст)
     val html: String? = null,
+    val risks: Set<MailRisk> = emptySet(),
 )
 
 /** Нужной папки в ящике нет (например, сервис не отмечает папку "Отправленные"). */

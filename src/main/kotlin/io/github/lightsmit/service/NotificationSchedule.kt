@@ -5,6 +5,14 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
+enum class CardPrivacy {
+    FULL, COMPACT, PRIVATE;
+
+    companion object {
+        fun stored(value: Int): CardPrivacy = entries.getOrNull(value) ?: PRIVATE
+    }
+}
+
 /** Как пользователь хочет получать письма. Время - в его часовом поясе. */
 data class NotificationSettings(
     val timezone: String = NotificationSchedule.DEFAULT_TIMEZONE,
@@ -14,6 +22,7 @@ data class NotificationSettings(
     val quietEndMinutes: Int = 8 * 60,
     /** 0 - каждое письмо сразу; иначе сводкой раз в столько часов. */
     val digestHours: Int = 0,
+    val cardPrivacy: CardPrivacy = CardPrivacy.FULL,
 )
 
 object NotificationSchedule {

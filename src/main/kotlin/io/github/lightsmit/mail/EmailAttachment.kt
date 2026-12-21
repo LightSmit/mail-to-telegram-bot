@@ -18,4 +18,5 @@ data class EmailContent(
     val body: String?,
     val attachments: List<EmailAttachment>,
     val skippedAttachments: List<SkippedAttachment>,
+    val risks: Set<MailRisk> = emptySet(),
 )

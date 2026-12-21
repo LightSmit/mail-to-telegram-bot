@@ -9,6 +9,7 @@ export interface NotificationSettings {
   quietStart: string;
   quietEnd: string;
   digestHours: number;
+  cardPrivacy?: 'FULL' | 'COMPACT' | 'PRIVATE';
 }
 
 // Подписи вариантов в том же порядке, что и t.digestOptions

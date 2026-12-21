@@ -4,9 +4,11 @@ import WebApp from './twa'
 import { MailLinkPanel } from './MailLinkPanel'
 import { linkifyMail, mailParts, mailTarget, mailTargets, openMailLink, type MailTarget } from './mailLinks'
 
-export function MailText({ text }: { text: string }) {
+export function MailText({ text, caution = false }: { text: string; caution?: boolean }) {
+  const [review, setReview] = useState<MailTarget | null>(null);
   return (
     <div className="message-body">
+      {review && <MailLinkPanel items={[review]} dismiss={() => setReview(null)} />}
       {mailParts(text.replace(/^(?:[ \t]*\r?\n)+/, '')).map(({ text: label, href }, i) => href ? (
         <a
           key={i}
@@ -16,6 +18,10 @@ export function MailText({ text }: { text: string }) {
           target="_blank"
           onClick={event => {
             event.preventDefault();
+            if (caution) {
+              setReview({ label: '', url: new URL(href) });
+              return;
+            }
             openMailLink(href);
           }}
         >{label}</a>
@@ -24,7 +30,7 @@ export function MailText({ text }: { text: string }) {
   );
 }
 
-function followLink(event: MouseEvent, show: (items: MailTarget[]) => void) {
+function followLink(event: MouseEvent, caution: boolean, show: (items: MailTarget[]) => void) {
   // У элементов iframe свой конструктор Element.
   const target = event.target as Node | null;
   const element = target?.nodeType === 1 ? target as Element : target?.parentElement;
@@ -33,7 +39,7 @@ function followLink(event: MouseEvent, show: (items: MailTarget[]) => void) {
   event.preventDefault();
   const item = mailTarget(link);
   // On iOS, let the user open the address with a gesture in the main document.
-  if (!item.url || WebApp.platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+  if (caution || !item.url || WebApp.platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent)) {
     show([item]);
     return;
   }
@@ -83,7 +89,7 @@ const REMOTE_IMAGES = /(<img[^>]+src\s*=\s*["']?https?:|url\(\s*["']?https?:|bac
  * внешние картинки и шрифты блокирует CSP, пока пользователь их не разрешит.
  * Ссылки открываются снаружи. Широкие письма уменьшаются по ширине экрана.
  */
-export function MailHtml({ html }: { html: string }) {
+export function MailHtml({ html, caution = false }: { html: string; caution?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [links, setLinks] = useState<{ html: string; items: MailTarget[] } | null>(null);
   const [hasLinks, setHasLinks] = useState(false);
@@ -119,7 +125,7 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
     let linked = false;
     let observer: ResizeObserver | undefined;
 
-    const onLink = (event: MouseEvent) => followLink(event, items => setLinks({ html, items }));
+    const onLink = (event: MouseEvent) => followLink(event, caution, items => setLinks({ html, items }));
 
     const fit = () => {
       const document = element.contentDocument;
@@ -173,7 +179,7 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
       window.removeEventListener('resize', fit);
       detach();
     };
-  }, [doc, adapt, html]);
+  }, [doc, adapt, html, caution]);
 
   return (
     <div className="mail-html">

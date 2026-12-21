@@ -1,5 +1,6 @@
 package io.github.lightsmit.storage
 
+import io.github.lightsmit.service.CardPrivacy
 import kotlinx.coroutines.withContext
 import java.sql.Connection
 import java.sql.ResultSet
@@ -42,6 +43,7 @@ data class MailOutboxItem(
     val lastError: String?,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val cardPrivacy: CardPrivacy = CardPrivacy.FULL,
 )
 
 internal class OutboxCompletionConflictException(message: String) : IllegalStateException(message)
@@ -80,6 +82,7 @@ class MailNotificationOutboxRepository {
                 )
             }
 
+            ensureColumn(connection, "card_privacy", "INTEGER NOT NULL DEFAULT 0")
             ensureColumn(connection, "sender", "TEXT")
             ensureColumn(connection, "subject", "TEXT")
             ensureColumn(connection, "sent_at", "INTEGER")
@@ -430,6 +433,26 @@ class MailNotificationOutboxRepository {
         }
     }
 
+    // Повторная попытка и позднее обновление карточки могут только усилить ограничение.
+    internal suspend fun protectCard(item: MailOutboxItem, current: CardPrivacy): CardPrivacy {
+        val effective = maxOf(item.cardPrivacy, current)
+        if (effective == item.cardPrivacy) return effective
+        return withContext(DatabaseManager.dispatcher) {
+            DatabaseManager.dataSource.connection.use { connection ->
+                connection.prepareStatement(
+                    "UPDATE mail_notification_outbox SET card_privacy = MAX(card_privacy, ?) WHERE id = ? RETURNING card_privacy",
+                ).use { statement ->
+                    statement.setInt(1, effective.ordinal)
+                    statement.setLong(2, item.id)
+                    statement.executeQuery().use { rs ->
+                        check(rs.next()) { "Missing outbox notification" }
+                        CardPrivacy.stored(rs.getInt(1))
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun find(
         accountKey: String,
         uidValidity: Long,
@@ -652,6 +675,7 @@ class MailNotificationOutboxRepository {
             lastError = getString("last_error"),
             createdAt = Instant.ofEpochMilli(getLong("created_at")),
             updatedAt = Instant.ofEpochMilli(getLong("updated_at")),
+            cardPrivacy = CardPrivacy.stored(getInt("card_privacy")),
         )
     }
 

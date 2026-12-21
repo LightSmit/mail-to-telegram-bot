@@ -29,6 +29,7 @@ object EmailContentExtractor {
 
         val plainTextBodies = mutableListOf<String>()
         val htmlBodies = mutableListOf<String>()
+        val links = MailChecks.Links()
         val attachments = mutableListOf<EmailAttachment>()
         val skippedAttachments =
             mutableListOf<SkippedAttachment>()
@@ -43,6 +44,7 @@ object EmailContentExtractor {
                     includeAttachments,
                 plainTextBodies = plainTextBodies,
                 htmlBodies = htmlBodies,
+                links = links,
                 attachments = attachments,
                 skippedAttachments =
                     skippedAttachments,
@@ -68,6 +70,7 @@ object EmailContentExtractor {
             }
 
         return EmailContent(
+            risks = links.risks,
             body = body
                 ?.let(::cleanText)
                 ?.takeIf { text ->
@@ -109,6 +112,7 @@ object EmailContentExtractor {
         includeAttachments: Boolean,
         plainTextBodies: MutableList<String>,
         htmlBodies: MutableList<String>,
+        links: MailChecks.Links,
         attachments: MutableList<EmailAttachment>,
         skippedAttachments:
         MutableList<SkippedAttachment>,
@@ -134,6 +138,7 @@ object EmailContentExtractor {
                 val text = part.content as? String
                     ?: return
 
+                links.plain(text)
                 plainTextBodies += text
             }
 
@@ -141,7 +146,7 @@ object EmailContentExtractor {
                 val html = part.content as? String
                     ?: return
 
-                htmlBodies += convertHtmlToText(html)
+                htmlBodies += convertHtmlToText(html, links)
             }
 
             part.isMimeType("multipart/*") -> {
@@ -164,8 +169,8 @@ object EmailContentExtractor {
                         plainTextBodies =
                             plainTextBodies,
 
-                        htmlBodies =
-                            htmlBodies,
+                        htmlBodies = htmlBodies,
+                        links = links,
 
                         attachments =
                             attachments,
@@ -195,8 +200,8 @@ object EmailContentExtractor {
                     plainTextBodies =
                         plainTextBodies,
 
-                    htmlBodies =
-                        htmlBodies,
+                    htmlBodies = htmlBodies,
+                    links = links,
 
                     attachments =
                         attachments,
@@ -365,8 +370,10 @@ object EmailContentExtractor {
     // схлопываются, новая строка - только на <br> и границах блоков (абзацы, строки таблиц)
     private fun convertHtmlToText(
         html: String,
+        links: MailChecks.Links,
     ): String {
         val document = Jsoup.parse(html)
+        links.html(document)
         document.select("script, style, head, title").remove()
 
         val text = StringBuilder()

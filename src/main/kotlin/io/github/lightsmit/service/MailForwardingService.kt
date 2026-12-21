@@ -6,6 +6,7 @@ import io.github.lightsmit.i18n.Lang
 import io.github.lightsmit.i18n.Texts
 import io.github.lightsmit.config.MailAccountKeys
 import io.github.lightsmit.mail.EmailSummary
+import io.github.lightsmit.mail.MailChecks
 import io.github.lightsmit.mail.ImapMailClient
 import io.github.lightsmit.mail.OtpExtractor
 import io.github.lightsmit.storage.InboundMessageRepository
@@ -162,18 +163,22 @@ class MailForwardingService(
             ?: throw PermanentMailDeliveryException("Outbox item ${item.id} has no email metadata")
 
         val t = texts(account)
+        val privacy = outboxRepository.protectCard(item, privacyFor(account))
         // Код из темы письма показываем сразу, не дожидаясь загрузки текста
-        val code = verificationCode(account, metadata.subject, body = null)
+        val code = if (privacy == CardPrivacy.FULL) verificationCode(account, metadata.subject, body = null) else null
         val chatId = cardChatId(account)
         val vip = isVipSender(account, metadata.from)
         val card = formatPendingNotification(
+            privacy = privacy,
             account = account,
             metadata = metadata,
             t = t,
             code = code,
             vip = vip,
         )
-        val buttons = forChat(
+        val buttons = if (privacy != CardPrivacy.FULL) {
+            listOfNotNull(openButton(account, item.uidValidity, item.uid, chatId))
+        } else forChat(
             pendingSummaryButtons(
                 account = account,
                 uidValidity = item.uidValidity,
@@ -202,6 +207,14 @@ class MailForwardingService(
     }
 
     // Фильтры из реестра: там последние настройки, сохраненные в приложении
+    private suspend fun privacyFor(account: MailAccountConfig) = notificationSettings(account.ownerChatId).cardPrivacy
+
+    internal suspend fun allowChatActions(account: MailAccountConfig, validity: Long, uid: Long): Boolean {
+        if (privacyFor(account) != CardPrivacy.FULL) return false
+        val initial = outboxRepository.find(buildAccountKey(account), validity, uid)
+        return initial == null || initial.cardPrivacy == CardPrivacy.FULL
+    }
+
     private fun currentFilters(account: MailAccountConfig) =
         (registry.findByKey(buildAccountKey(account)) ?: account).filters
 
@@ -220,7 +233,9 @@ class MailForwardingService(
         val t = texts(account)
         val chatId = cardChatId(account)
         return try {
-            telegramControlClient.sendMessage(chatId, t.deliveryTest(account.username, chatId != account.ownerChatId))
+            val text = if (privacyFor(account) == CardPrivacy.FULL) t.deliveryTest(account.username, chatId != account.ownerChatId)
+                else if (t === Lang.RU.texts) "Проверка доставки. Уведомления работают." else "Delivery test. Notifications are working."
+            telegramControlClient.sendMessage(chatId, text)
             true
         } catch (exception: CancellationException) {
             throw exception
@@ -329,10 +344,12 @@ class MailForwardingService(
                 return@withLock telegramMessageId
             }
 
-            val code = verificationCode(account, message.subject, message.body)
+            val privacy = outboxRepository.protectCard(notification, privacyFor(account))
+            val code = if (privacy == CardPrivacy.FULL) verificationCode(account, message.subject, message.body) else null
             val chatId = cardChatId(account)
             try {
                 val card = formatNotification(
+                    privacy = privacy,
                     account = account,
                     message = message,
                     t = t,
@@ -344,7 +361,9 @@ class MailForwardingService(
                     messageId = telegramMessageId,
                     text = card.text,
                     entities = card.telegramEntities,
-                    buttons = forChat(
+                    buttons = if (privacy != CardPrivacy.FULL) {
+                        listOfNotNull(openButton(account, item.uidValidity, item.uid, chatId))
+                    } else forChat(
                         summaryButtons(
                             account = account,
                             message = message,
@@ -487,6 +506,7 @@ class MailForwardingService(
         // Чат, где нажали кнопку: личный или группа ящика
         chatId: Long = account.ownerChatId,
     ) {
+        if (!allowChatActions(account, expectedUidValidity, uid)) return
         val emailKey = interactiveEmailKey(
             account = account,
             uidValidity = expectedUidValidity,
@@ -588,6 +608,7 @@ class MailForwardingService(
         // Чат, где нажали кнопку: личный или группа ящика
         chatId: Long = account.ownerChatId,
     ) {
+        if (!allowChatActions(account, expectedUidValidity, uid)) return
         val message = loadEmailOrNotify(
             account = account,
             expectedUidValidity = expectedUidValidity,
@@ -722,6 +743,7 @@ class MailForwardingService(
         // Чат, где нажали кнопку: личный или группа ящика
         chatId: Long = account.ownerChatId,
     ) {
+        if (!allowChatActions(account, expectedUidValidity, uid)) return
         val message = loadEmailOrNotify(
             account = account,
             expectedUidValidity = expectedUidValidity,
@@ -1231,6 +1253,7 @@ class MailForwardingService(
     private fun formatPendingNotification(
         account: MailAccountConfig,
         metadata: MailOutboxEmailMetadata,
+        privacy: CardPrivacy,
         t: Texts,
         code: String? = null,
         vip: Boolean = false,
@@ -1238,6 +1261,8 @@ class MailForwardingService(
         t = t,
         mailbox = account.name,
         recipient = account.username,
+        privacy = privacy,
+        risks = MailChecks.sender(metadata.from),
         sender = displaySender(metadata.from, t),
         subject = displaySubject(metadata.subject, t),
         date = formatMessageDate(metadata.sentAt, metadata.receivedAt, t),
@@ -1252,10 +1277,13 @@ class MailForwardingService(
         t: Texts,
         code: String? = null,
         vip: Boolean = false,
+        privacy: CardPrivacy = CardPrivacy.FULL,
     ): MailCard = mailCard(
         t = t,
         mailbox = account.name,
         recipient = account.username,
+        privacy = privacy,
+        risks = message.risks + MailChecks.sender(message.from),
         sender = displaySender(message.from, t),
         subject = displaySubject(message.subject, t),
         date = formatMessageDate(message.sentAt, message.receivedAt, t),

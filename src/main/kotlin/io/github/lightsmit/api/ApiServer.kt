@@ -29,6 +29,7 @@ import io.github.lightsmit.service.MailBrowserService
 import io.github.lightsmit.service.MailboxQuota
 import io.github.lightsmit.service.NewMailAccount
 import io.github.lightsmit.service.NotificationSchedule
+import io.github.lightsmit.service.CardPrivacy
 import io.github.lightsmit.service.NotificationSettings
 import io.github.lightsmit.service.NotificationSettingsService
 import io.github.lightsmit.service.UpdatePasswordResult
@@ -115,6 +116,7 @@ data class NotificationSettingsDto(
     val quietStart: String = "23:00",
     val quietEnd: String = "08:00",
     val digestHours: Int = 0,
+    val cardPrivacy: String? = null,
     val supportBot: String? = null,
     val newsChannel: String? = null,
 )
@@ -125,6 +127,7 @@ private fun NotificationSettings.toDto() = NotificationSettingsDto(
     quietStart = NotificationSchedule.formatMinutes(quietStartMinutes),
     quietEnd = NotificationSchedule.formatMinutes(quietEndMinutes),
     digestHours = digestHours,
+    cardPrivacy = cardPrivacy.name,
 )
 
 @Serializable
@@ -172,6 +175,8 @@ data class MailMessageDto(
     val seen: Boolean,
     val starred: Boolean = false,
     val html: String? = null,
+    val risks: List<String> = emptyList(),
+    val hideChatActions: Boolean = false,
 )
 
 @Serializable
@@ -227,6 +232,7 @@ internal fun MailMessageView.toDto() = MailMessageDto(
     seen = seen,
     starred = starred,
     html = html,
+    risks = risks.map { it.name },
 )
 
 @Serializable
@@ -872,6 +878,11 @@ class ApiServer(
                         }
 
                         val request = call.receive<NotificationSettingsDto>()
+                        val privacy = request.cardPrivacy?.let { mode ->
+                            CardPrivacy.entries.firstOrNull { it.name == mode } ?: return@put call.respond(
+                                HttpStatusCode.BadRequest, mapOf("error" to call.texts.badRequest),
+                            )
+                        } ?: service.get(call.attributes[UserIdKey]).cardPrivacy
                         val quietStart = NotificationSchedule.parseMinutes(request.quietStart)
                         val quietEnd = NotificationSchedule.parseMinutes(request.quietEnd)
                         if (quietStart == null || quietEnd == null) {
@@ -887,6 +898,7 @@ class ApiServer(
                                 quietStartMinutes = quietStart,
                                 quietEndMinutes = quietEnd,
                                 digestHours = request.digestHours,
+                                cardPrivacy = privacy,
                             ),
                         )
                         call.respond(saved.toDto().copy(supportBot = botUsername(), newsChannel = io.github.lightsmit.service.NEWS_CHANNEL_URL))
@@ -959,7 +971,10 @@ class ApiServer(
                         }
 
                         val result = browser.read(call.attributes[UserIdKey], accountId, role, uidValidity, uid)
-                        if (result is BrowseResult.Ok) call.respond(result.value.toDto()) else respondBrowseError(call, result)
+                        if (result is BrowseResult.Ok) {
+                            val mode = notificationSettings?.get(call.attributes[UserIdKey])?.cardPrivacy ?: CardPrivacy.FULL
+                            call.respond(result.value.toDto().copy(hideChatActions = mode != CardPrivacy.FULL))
+                        } else respondBrowseError(call, result)
                     }
 
                     // Отметить прочитанным (только входящие)
@@ -1012,6 +1027,9 @@ class ApiServer(
 
                     // Прислать вложения письма в чат с ботом (только входящие)
                     post("/accounts/{id}/messages/{uid}/attachments") {
+                        if ((notificationSettings?.get(call.attributes[UserIdKey])?.cardPrivacy ?: CardPrivacy.FULL) != CardPrivacy.FULL) {
+                            return@post call.respond(HttpStatusCode.Forbidden, mapOf("error" to call.texts.unavailable))
+                        }
                         val browser = mailBrowser ?: return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
                         val accountId = call.parameters["id"]?.toLongOrNull()
                         val uid = call.parameters["uid"]?.toLongOrNull()
@@ -1058,6 +1076,9 @@ class ApiServer(
 
                     // Подготовить вложение для «Поделиться» в Telegram: ответ - id для WebApp.shareMessage
                     post("/accounts/{id}/messages/{uid}/files/{index}/share") {
+                        if ((notificationSettings?.get(call.attributes[UserIdKey])?.cardPrivacy ?: CardPrivacy.FULL) != CardPrivacy.FULL) {
+                            return@post call.respond(HttpStatusCode.Forbidden, mapOf("error" to call.texts.unavailable))
+                        }
                         val browser = mailBrowser ?: return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
                         val share = attachmentShare ?: return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
                         val accountId = call.parameters["id"]?.toLongOrNull()

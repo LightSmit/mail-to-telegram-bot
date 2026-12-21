@@ -509,6 +509,7 @@ fun main() = runBlocking {
 
     // Сводка о письмах, чьи карточки могли не дойти во время сбоя связи с Telegram
     val deliveryNoticeReporter = DeliveryNoticeReporter(
+        privacy = { userSettingsRepository.get(it).cardPrivacy },
         repository = mailOutboxRepository,
         ownerOf = { accountKey ->
             accountRegistry.findByKey(accountKey)?.let { account -> MailAccountOwner(account.ownerChatId, account.username) }
