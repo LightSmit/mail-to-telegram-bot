@@ -261,7 +261,7 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
                     <li key={item.uid} className="mail-item">
                       <StarButton starred={item.starred === true} onClick={() => toggleStar(group, item)} />
                       <ContextButton
-                        menuTitle={item.subject || openLabel} actions={[{label: openLabel, run: () => { if (group.uidValidity != null) setOpen({ accountId: group.accountId, uid: item.uid, uidValidity: group.uidValidity }); }}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(group, item)}]}
+                        menuTitle={item.subject || openLabel} swipeLeft={{label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(group, item)}} actions={[{label: openLabel, run: () => { if (group.uidValidity != null) setOpen({ accountId: group.accountId, uid: item.uid, uidValidity: group.uidValidity }); }}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(group, item)}]}
                         type="button"
                         className={item.seen ? 'mail-row' : 'mail-row unread'}
                         onClick={() => group.uidValidity != null && setOpen({ accountId: group.accountId, uid: item.uid, uidValidity: group.uidValidity })}

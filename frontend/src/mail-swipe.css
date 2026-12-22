@@ -1,0 +1,6 @@
+ .mail-item { overflow: hidden; }
+.mail-row[data-swipe=true] { touch-action: pan-y; position: relative; transition: transform .2s ease-out; }
+.swipe-label { position: absolute; top: 0; bottom: 0; width: 96px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 5px; box-sizing: border-box; font-size: 11px; color: white; pointer-events: none; }
+.swipe-label-right { right: 100%; background: #327fc4; }
+.swipe-label-left { left: 100%; background: #9a702c; }
+@media (prefers-reduced-motion: reduce) { .mail-row[data-swipe=true] { transition: none; } }

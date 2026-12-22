@@ -390,6 +390,19 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
     setItems(next);
   };
 
+  const toggleRead = async (item: MailItem) => {
+    if (uidValidity === null || folder !== 'inbox') return;
+    const id = requestId.current;
+    const seen = !item.seen;
+    setStarError(null);
+    try {
+      const response = await request(`/accounts/${account.id}/messages/${item.uid}/${seen ? 'read' : 'unread'}?folder=${folder}&v=${uidValidity}`, 'POST');
+      if (id !== requestId.current) return;
+      if (response.ok) updateLocally(item.uid, { seen });
+      else setStarError(await readError(response, seen ? t.markReadFailed : t.markUnreadFailed));
+    } catch { if (id === requestId.current) setStarError(t.noServer); }
+  };
+
   // Звездочка из списка: сразу меняем на экране, при ошибке возвращаем
   const toggleStar = async (item: MailItem) => {
     if (uidValidity === null) return;
@@ -492,7 +505,7 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
           {visible.map((item) => (
             <li key={item.uid} className="mail-item">
               <StarButton starred={item.starred === true} onClick={() => toggleStar(item)} />
-              <ContextButton type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => setOpenUid(item.uid)} menuTitle={displaySubject(item.subject)} actions={[{label: openLabel, run: () => setOpenUid(item.uid)}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}]}>
+              <ContextButton type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => setOpenUid(item.uid)} menuTitle={displaySubject(item.subject)} swipeLeft={{label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}} swipeRight={folder === 'inbox' ? {label: item.seen ? t.markUnread : t.markRead, run: () => toggleRead(item)} : undefined} actions={[{label: openLabel, run: () => setOpenUid(item.uid)}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}]}>
                 <MailPreview item={item} sent={folder === 'sent'} />
               </ContextButton>
             </li>
