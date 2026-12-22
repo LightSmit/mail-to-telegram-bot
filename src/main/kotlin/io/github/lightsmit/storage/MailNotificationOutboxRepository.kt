@@ -2,6 +2,7 @@ package io.github.lightsmit.storage
 
 import io.github.lightsmit.service.CardPrivacy
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import java.sql.Connection
 import java.sql.ResultSet
 import java.time.Instant
@@ -44,6 +45,21 @@ data class MailOutboxItem(
     val createdAt: Instant,
     val updatedAt: Instant,
     val cardPrivacy: CardPrivacy = CardPrivacy.FULL,
+)
+
+@Serializable
+data class NotificationHistoryEntry(
+    val id: Long,
+    val accountId: Long,
+    val status: String,
+    val subject: String?,
+    val sender: String?,
+    val receivedAt: Long?,
+    val queuedAt: Long,
+    val deliveredAt: Long?,
+    val nextAttemptAt: Long?,
+    val failedAttempts: Int,
+    val reason: String?,
 )
 
 internal class OutboxCompletionConflictException(message: String) : IllegalStateException(message)
@@ -90,8 +106,11 @@ class MailNotificationOutboxRepository {
             ensureColumn(connection, "summary_active", "INTEGER NOT NULL DEFAULT 0")
             // 1 - карточка письма могла не дойти: рассказать о нем владельцу, когда связь вернется
             ensureColumn(connection, "notice_pending", "INTEGER NOT NULL DEFAULT 0")
+            // Separate from updated_at: editing a card must never change its delivery time.
+            ensureColumn(connection, "delivered_at", "INTEGER")
 
             connection.createStatement().use { statement ->
+                statement.executeUpdate("CREATE INDEX IF NOT EXISTS idx_outbox_history ON mail_notification_outbox(account_key, operation, id DESC)")
                 statement.executeUpdate(
                     """
                 CREATE INDEX IF NOT EXISTS idx_mail_notification_outbox_due
@@ -473,6 +492,82 @@ class MailNotificationOutboxRepository {
         }
     }
 
+    /** Read-only history: only SEND_NOTIFICATION, exact owned account keys, stable ID cursor. */
+    suspend fun history(
+        ownerId: Long,
+        accountIds: Map<String, Long>,
+        status: String,
+        since: Instant?,
+        beforeId: Long?,
+        privacy: CardPrivacy,
+    ): List<NotificationHistoryEntry> = withContext(DatabaseManager.dispatcher) {
+        require(ownerId > 0)
+        val owned = accountIds.filterKeys { it.startsWith("$ownerId:") }
+        if (owned.isEmpty()) return@withContext emptyList()
+        val statusClause = when (status) {
+            "all" -> ""
+            "sent" -> " AND status='SENT'"
+            "pending" -> " AND status IN ('PENDING','PROCESSING','RETRY')"
+            "failed" -> " AND status='DEAD'"
+            else -> error("Invalid history filter")
+        }
+        val placeholders = owned.keys.joinToString(",") { "?" }
+        val sql = """SELECT * FROM mail_notification_outbox
+            WHERE account_key IN ($placeholders) AND operation='SEND_NOTIFICATION'
+            AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR id < ?)
+            $statusClause ORDER BY id DESC LIMIT 31"""
+        DatabaseManager.dataSource.connection.use { connection ->
+            connection.prepareStatement(sql).use { statement ->
+                var i = 1
+                owned.keys.forEach { statement.setString(i++, it) }
+                statement.setNullableInstant(i++, since)
+                statement.setNullableInstant(i++, since)
+                repeat(2) {
+                    if (beforeId == null) statement.setNull(i++, java.sql.Types.BIGINT)
+                    else statement.setLong(i++, beforeId)
+                }
+                statement.executeQuery().use { rows -> buildList {
+                    while (rows.next()) {
+                        val item = rows.toOutboxItem()
+                        val effective = maxOf(privacy, item.cardPrivacy)
+                        val reason = historyReason(item)
+                        add(NotificationHistoryEntry(
+                            id = item.id,
+                            accountId = owned.getValue(item.accountKey),
+                            status = if (item.status == MailOutboxStatus.DEAD && reason == "unconfirmed") "UNKNOWN" else item.status.name,
+                            subject = item.emailMetadata?.subject?.take(300)?.takeIf { effective == CardPrivacy.FULL },
+                            sender = item.emailMetadata?.from?.take(300)?.takeIf { effective == CardPrivacy.FULL },
+                            receivedAt = item.emailMetadata?.receivedAt?.toEpochMilli(),
+                            queuedAt = item.createdAt.toEpochMilli(),
+                            deliveredAt = rows.getNullableInstant("delivered_at")?.toEpochMilli(),
+                            nextAttemptAt = item.nextAttemptAt.toEpochMilli().takeIf {
+                                item.status == MailOutboxStatus.PENDING || item.status == MailOutboxStatus.RETRY
+                            },
+                            failedAttempts = item.attempts,
+                            reason = reason,
+                        ))
+                    }
+                } }
+            }
+        }
+    }
+
+    // Never return raw exceptions: they may contain addresses, URLs or credentials.
+    private fun historyReason(item: MailOutboxItem): String? {
+        if (item.status !in setOf(MailOutboxStatus.RETRY, MailOutboxStatus.DEAD)) return null
+        val error = item.lastError.orEmpty().lowercase()
+        return when {
+            "delivery unknown" in error || "did not confirm delivery" in error -> "unconfirmed"
+            "bot was blocked" in error || "chat not found" in error || "user is deactivated" in error -> "chat_unavailable"
+            "429" in error || "rate limit" in error || "too many requests" in error -> "rate_limit"
+            "recovered after application restart" in error -> "restart"
+            "account" in error && ("not found" in error || "no longer" in error) -> "account_unavailable"
+            "transport" in error || "timeout" in error || "connection" in error -> "network"
+            "gave up after" in error -> "attempts_exhausted"
+            else -> "delivery_error"
+        }
+    }
+
     /** Сколько записей с этой операцией и статусом обновлено начиная с момента since (для статистики). */
     suspend fun countSince(
         operation: MailOutboxOperation,
@@ -531,7 +626,7 @@ class MailNotificationOutboxRepository {
     private fun markDeliverySent(connection: Connection, id: Long, telegramMessageId: Long, now: Instant): Boolean {
         val sql = """
         UPDATE mail_notification_outbox
-        SET status = ?, locked_at = NULL, telegram_message_id = ?, last_error = NULL, updated_at = ?
+        SET status = ?, locked_at = NULL, telegram_message_id = ?, last_error = NULL, updated_at = ?, delivered_at = ?
         WHERE id = ? AND status = ?
         """.trimIndent()
 
@@ -539,8 +634,9 @@ class MailNotificationOutboxRepository {
             statement.setString(1, MailOutboxStatus.SENT.name)
             statement.setLong(2, telegramMessageId)
             statement.setLong(3, now.toEpochMilli())
-            statement.setLong(4, id)
-            statement.setString(5, MailOutboxStatus.PROCESSING.name)
+            statement.setLong(4, now.toEpochMilli())
+            statement.setLong(5, id)
+            statement.setString(6, MailOutboxStatus.PROCESSING.name)
             if (statement.executeUpdate() == 1) return true
         }
 
@@ -602,7 +698,8 @@ class MailNotificationOutboxRepository {
         val sql = """
             UPDATE mail_notification_outbox
             SET status = ?, $attemptUpdate locked_at = NULL, telegram_message_id = ?, last_error = ?, updated_at = ?,
-                notice_pending = CASE WHEN ? = 1 THEN 1 ELSE notice_pending END
+                notice_pending = CASE WHEN ? = 1 THEN 1 ELSE notice_pending END,
+                delivered_at = CASE WHEN ? = 'SENT' THEN ? ELSE delivered_at END
             WHERE id = ? AND status = ?
         """.trimIndent()
 
@@ -613,8 +710,10 @@ class MailNotificationOutboxRepository {
                 statement.setString(3, lastError)
                 statement.setLong(4, now.toEpochMilli())
                 statement.setInt(5, if (noticePending) 1 else 0)
-                statement.setLong(6, id)
-                statement.setString(7, MailOutboxStatus.PROCESSING.name)
+                statement.setString(6, status.name)
+                statement.setLong(7, now.toEpochMilli())
+                statement.setLong(8, id)
+                statement.setString(9, MailOutboxStatus.PROCESSING.name)
                 check(statement.executeUpdate() == 1) { "Outbox item $id is not in PROCESSING state" }
             }
         }

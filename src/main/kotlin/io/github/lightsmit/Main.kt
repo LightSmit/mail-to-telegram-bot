@@ -441,6 +441,7 @@ fun main() = runBlocking {
     )
 
     val apiServer = ApiServer(
+        notificationOutbox = mailOutboxRepository,
         supportTickets = supportTickets,
         mobileAuth = mobileAuth,
         port = Environment.get("API_PORT")?.toIntOrNull() ?: 8080,

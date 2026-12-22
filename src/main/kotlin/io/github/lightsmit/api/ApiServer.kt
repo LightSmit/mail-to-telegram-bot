@@ -23,6 +23,8 @@ import io.github.lightsmit.service.BrowseResult
 import io.github.lightsmit.service.FunnelService
 import io.github.lightsmit.service.FunnelStep
 import io.github.lightsmit.storage.PromotionPlacement
+import io.github.lightsmit.storage.MailNotificationOutboxRepository
+import io.github.lightsmit.config.MailAccountKeys
 import io.github.lightsmit.service.GroupLinkService
 import io.github.lightsmit.service.InboundMailService
 import io.github.lightsmit.service.InboundResult
@@ -392,6 +394,7 @@ class ApiServer(
     private val corsOrigins: List<String> = emptyList(),
     private val mobileAuth: MobileAuth? = null,
     private val supportTickets: SupportTicketService? = null,
+    private val notificationOutbox: MailNotificationOutboxRepository? = null,
 ) {
     // Подписанные ссылки на вложения писем
     private val fileTokens = FileTokens()
@@ -1118,6 +1121,29 @@ class ApiServer(
                             call.application.environment.log.warn("Share preparation failed: {}", exception.javaClass.simpleName)
                             call.respond(HttpStatusCode.BadGateway, mapOf("error" to call.texts.browseFailed))
                         }
+                    }
+
+                    get("/notifications/history") {
+                        val repo = notificationOutbox ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
+                        val owner = call.attributes[UserIdKey]
+                        val params = call.request.queryParameters
+                        val status = params["status"] ?: "all"
+                        val days = (params["days"] ?: "30").toIntOrNull()
+                        val requestedAccount = params["accountId"]?.toLongOrNull()
+                        val before = params["before"]?.toLongOrNull()
+                        if (status !in setOf("all", "sent", "pending", "failed") || days == null || days !in setOf(0, 1, 7, 30, 90) ||
+                            (params["accountId"] != null && (requestedAccount == null || requestedAccount <= 0)) ||
+                            (params["before"] != null && (before == null || before <= 0))) {
+                            return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.badRequest))
+                        }
+                        val accounts = accountService.list(owner).filter { requestedAccount == null || it.id == requestedAccount }
+                        if (requestedAccount != null && accounts.isEmpty()) {
+                            return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
+                        }
+                        val keys = accounts.associate { MailAccountKeys.accountKey(it) to it.id }
+                        val since = if (days == 0) null else java.time.Instant.now().minusSeconds(days.toLong() * 86400)
+                        val privacy = notificationSettings?.get(owner)?.cardPrivacy ?: CardPrivacy.PRIVATE
+                        call.respond(repo.history(owner, keys, status, since, before, privacy))
                     }
 
                     route("/support/tickets") {

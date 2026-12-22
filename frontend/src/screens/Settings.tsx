@@ -33,9 +33,10 @@ interface Props {
   onSky: (enabled: boolean) => void;
   onDeleteAll: () => Promise<boolean>;
   onSupport: () => void;
+  onNotificationHistory: () => void;
 }
 
-export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteAll, onSupport }: Props) {
+export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteAll, onSupport, onNotificationHistory }: Props) {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const supportBot = settings?.supportBot;
   const newsChannel = settings?.newsChannel;
@@ -160,6 +161,12 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
         <Row icon="sparkle" iconBg="#5A4FB3" title={t.animatedBg} subtitle={t.animatedBgHint}>
           <Switch checked={sky} onChange={onSky} label={t.animatedBg} />
         </Row>
+      </Group>
+
+      <Group>
+        <Row icon="bell" iconBg="#2F6FB5" title={lang === 'ru' ? 'История доставки' : 'Delivery history'}
+          subtitle={lang === 'ru' ? 'Отправленные уведомления и ошибки' : 'Sent notifications and delivery issues'}
+          onClick={onNotificationHistory} />
       </Group>
 
       <PresentationSettings />

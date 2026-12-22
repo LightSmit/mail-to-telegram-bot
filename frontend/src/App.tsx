@@ -26,6 +26,7 @@ import { PlanScreen } from './screens/Plan'
 import { SearchScreen } from './screens/Search'
 import { AdminBroadcastScreen, AdminTab, AdminUserScreen, type AdminSection, type UserFilter } from './screens/Admin'
 import { SupportScreen } from './screens/Support'
+import { NotificationHistoryScreen } from './screens/NotificationHistory'
 import { SettingsScreen } from './screens/Settings'
 
 type Tab = 'home' | 'plan' | 'settings' | 'admin';
@@ -44,6 +45,7 @@ type Route =
   | { name: 'adminUser'; id: number }
   | { name: 'adminBroadcast' }
   | { name: 'support' }
+  | { name: 'notificationHistory' }
   | { name: 'message'; accountId: number; v: number; uid: number };
 
 // Пока приложение открыто, статусы ящиков обновляются сами
@@ -368,6 +370,8 @@ function App() {
     switch (route.name) {
       case 'adminUser':
         return <AdminUserScreen key={route.id} userId={route.id} notify={notify} onBack={pop} />;
+      case 'notificationHistory':
+        return <NotificationHistoryScreen accounts={accounts} onBack={pop} />;
       case 'support':
         return <SupportScreen notify={notify} onBack={pop} />;
       case 'adminBroadcast':
@@ -540,6 +544,7 @@ function App() {
             onSky={toggleSky}
             onDeleteAll={deleteAll}
             onSupport={() => push({ name: 'support' })}
+            onNotificationHistory={() => push({ name: 'notificationHistory' })}
           />
         );
     }
