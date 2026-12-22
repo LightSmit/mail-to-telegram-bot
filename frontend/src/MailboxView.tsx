@@ -549,13 +549,13 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
       {visible.length > 0 && (
         <ul className="mail-list">
           {visible.map((item) => (
-            <li key={item.uid} className="mail-item">
+            <li key={item.uid} className="mail-item" style={selection?.has(item.uid) ? { backgroundColor: 'var(--tg-theme-secondary-bg-color, rgba(128, 128, 128, 0.15))', boxShadow: 'inset 3px 0 var(--tg-theme-button-color, #2481cc)' } : undefined}>
               {selection !== null ? <>
-                <input type="checkbox" aria-label={displaySubject(item.subject)} checked={selection.has(item.uid)} disabled={bulkBusy} onChange={() => choose(item.uid)} />
+                <input type="checkbox" style={{ width: 20, height: 20, flexShrink: 0, alignSelf: 'center', accentColor: 'var(--tg-theme-button-color, #2481cc)' }} aria-label={displaySubject(item.subject)} checked={selection.has(item.uid)} disabled={bulkBusy} onChange={() => choose(item.uid)} />
                 <button type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} aria-pressed={selection.has(item.uid)} disabled={bulkBusy} onClick={() => choose(item.uid)}><MailPreview item={item} sent={folder === 'sent'} /></button>
               </> : <>
               <StarButton starred={item.starred === true} onClick={() => toggleStar(item)} />
-              <ContextButton type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => setOpenUid(item.uid)} menuTitle={displaySubject(item.subject)} swipeLeft={{label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}} swipeRight={folder === 'inbox' ? {label: item.seen ? t.markUnread : t.markRead, run: () => toggleRead(item)} : undefined} actions={[{label: openLabel, run: () => setOpenUid(item.uid)}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}]}>
+              <ContextButton type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => setOpenUid(item.uid)} menuTitle={displaySubject(item.subject)} swipeLeft={{label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}} swipeRight={folder === 'inbox' ? {label: item.seen ? t.markUnread : t.markRead, run: () => toggleRead(item)} : undefined} actions={[{label: openLabel, run: () => setOpenUid(item.uid)}, {label: ru ? 'Выбрать' : 'Select', run: () => { if (!bulkLock.current) setSelection(new Set([item.uid])); }}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}]}>
                 <MailPreview item={item} sent={folder === 'sent'} />
               </ContextButton>
               </>}
