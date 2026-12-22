@@ -1,0 +1,25 @@
+/* Home mailbox cards. */
+.home-mailboxes.mailbox-stack > .group-card { gap: 12px; }
+.home-mailboxes.mailbox-stack .home-mailbox-card {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px;
+  padding: 14px; text-align: start; min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--hint) 18%, transparent);
+  border-radius: var(--radius-surface, 20px);
+}
+.home-mailbox-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.home-mailbox-heading .row-title { display: block; overflow-wrap: anywhere; }
+.home-mailbox-heading .row-subtitle { overflow-wrap: anywhere; }
+.home-mailbox-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px;
+  padding-top: 10px; border-top: 1px solid var(--separator); min-width: 0;
+}
+.home-mailbox-meta .status-line { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; align-items: baseline; }
+.home-mailbox-meta .status-dot { align-self: center; }
+.home-mailbox-meta .badge, .home-mailbox-meta .fix-pill { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.home-mailboxes.mailbox-stack .home-mailbox-error { border-color: color-mix(in srgb, var(--err-text) 38%, transparent); }
+.home-mailboxes.mailbox-stack .row-accent { border: 1px dashed color-mix(in srgb, var(--link) 45%, transparent); box-shadow: none; }
+.home-mailboxes.mailbox-stack .row:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+@media (max-width: 360px) {
+  .home-mailboxes.mailbox-stack .home-mailbox-card { padding: 11px; }
+  .home-mailbox-heading { gap: 8px; }
+}

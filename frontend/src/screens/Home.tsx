@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import '../promotion.css'
+import '../home-mailboxes.css'
 import { lang, t } from '../i18n'
 import { MailDashboard, MailHomeTabs, type HomeSection } from './MailDashboard'
 import { request } from '../api'
@@ -133,26 +134,27 @@ export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch,
         <MailLoading label={t.loadingMailboxes} />
       ) : (
         <Group
-          className="mailbox-stack"
+          className="mailbox-stack home-mailboxes"
           title={t.connectedTitle}
           footer={limit ? t.mailboxesFooter(limit) : undefined}
         >
           {accounts.map((account) => {
             const tone = statusTone(account);
             return (
-              <button key={account.id} type="button" className="row mailbox-row" onClick={() => onOpen(account)}>
-                <Avatar text={displayName(account)} />
-                <span className="row-text">
-                  <span className="row-title">
-                    {displayName(account)}
-                    {account.forwardAddress && <span className="badge">{t.forwardBadge}</span>}
+              <button key={account.id} type="button" className={`row mailbox-row home-mailbox-card home-mailbox-${tone}`} onClick={() => onOpen(account)}>
+                <span className="home-mailbox-heading">
+                  <Avatar text={displayName(account)} />
+                  <span className="row-text">
+                    <span className="row-title">{displayName(account)}</span>
+                    {displayName(account) !== account.email && <span className="row-subtitle">{account.email}</span>}
                   </span>
-                  {displayName(account) !== account.email && <span className="row-subtitle">{account.email}</span>}
-                  <StatusLine tone={tone}>{statusLabel(account)}</StatusLine>
+                  <Icon name="chevron-right" size={16} className="row-chevron" />
                 </span>
-                {account.status === 'ERROR' && !account.forwardAddress
-                  ? <span className="fix-pill">{t.fix}</span>
-                  : <Icon name="chevron-right" size={14} className="row-chevron" />}
+                <span className="home-mailbox-meta">
+                  <StatusLine tone={tone}>{statusLabel(account)}</StatusLine>
+                  {account.forwardAddress && <span className="badge">{t.forwardBadge}</span>}
+                  {account.status === 'ERROR' && !account.forwardAddress && <span className="fix-pill">{t.fix}</span>}
+                </span>
               </button>
             );
           })}
