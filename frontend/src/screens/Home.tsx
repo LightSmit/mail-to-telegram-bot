@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import '../promotion.css'
-import { t } from '../i18n'
+import { lang, t } from '../i18n'
+import { MailDashboard, MailHomeTabs, type HomeSection } from './MailDashboard'
 import { request } from '../api'
 import { homePromotion, limitPromotion, showUsage, type Promotion } from '../promotion'
 import { MailLoading } from '../MailLoading'
@@ -50,6 +51,9 @@ export function Onboarding({ onStart }: { onStart: () => void }) {
 }
 
 interface HomeProps {
+  section: HomeSection;
+  onSection: (section: HomeSection) => void;
+  onHistory: () => void;
   accounts: Account[];
   loading: boolean;
   plan: PlanInfo | null;
@@ -93,7 +97,7 @@ function HomeOffer({ placement, plan, onPromotion }: { placement: Promotion; pla
   );
 }
 
-export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch, onPromotion }: HomeProps) {
+export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch, onPromotion, section, onSection, onHistory }: HomeProps) {
   // Поиск по всем ящикам имеет смысл, когда есть хотя бы один ящик с входом в почту
   const searchable = accounts.some((account) => !account.forwardAddress);
   const limit = plan?.maxMailboxes;
@@ -104,14 +108,16 @@ export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch,
     <div className="screen">
       <ScreenHeader
         large
-        title={t.tabMailboxes}
-        subtitle={t.homeLede}
+        title={accounts.length > 0 ? (lang === 'ru' ? 'Моя почта' : 'My mail') : t.tabMailboxes}
+        subtitle={section === 'mailboxes' || accounts.length === 0 ? t.homeLede : undefined}
         right={plan && plan.billingEnabled && (
           <button type="button" className={`plan-pill plan-pill-${plan.plan.toLowerCase()}`} onClick={onPlan}>
             {t.planName(plan.plan)}
           </button>
         )}
       />
+
+      {accounts.length > 0 && <MailHomeTabs section={section} onChange={onSection} />}
 
       {!loading && searchable && (
         <button type="button" className="search-field search-bar" onClick={onSearch}>
@@ -121,7 +127,9 @@ export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch,
         </button>
       )}
 
-      {loading ? (
+      {!loading && accounts.length > 0 && section !== 'mailboxes' ? (
+        <MailDashboard section={section} accounts={accounts} onOpen={onOpen} onHistory={onHistory} onMailboxes={() => onSection('mailboxes')} onAnalytics={() => onSection('analytics')} />
+      ) : loading ? (
         <MailLoading label={t.loadingMailboxes} />
       ) : (
         <Group

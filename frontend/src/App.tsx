@@ -16,6 +16,7 @@ import { loadSkyEnabled, saveSkyEnabled } from './skySettings'
 import type { Account, Forwarding, NoticeKind } from './types'
 import { Icon, Notice } from './ui'
 import { Home, Onboarding } from './screens/Home'
+import type { HomeSection } from './screens/MailDashboard'
 import { AddScreen, type AddMode } from './screens/Add'
 import { AddPassword, type PasswordForm } from './screens/AddPassword'
 import { ForwardSetup } from './screens/ForwardSetup'
@@ -80,6 +81,7 @@ function App() {
   const accountRequest = useRef(0);
   const [sky, setSky] = useState(loadSkyEnabled);
   // Админ-панель: раздел и фильтр людей сохраняются при переходах
+  const [homeSection, setHomeSection] = useState<HomeSection>('overview');
   const [adminSection, setAdminSection] = useState<AdminSection>('overview');
   const [adminFilter, setAdminFilter] = useState<UserFilter>('all');
   const mainRef = useRef<HTMLElement>(null);
@@ -499,6 +501,9 @@ function App() {
           ? <Onboarding onStart={() => push({ name: 'add' })} />
           : (
             <Home
+              section={homeSection}
+              onSection={setHomeSection}
+              onHistory={() => push({ name: 'notificationHistory' })}
               accounts={accounts}
               loading={loading}
               plan={plan}

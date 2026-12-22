@@ -111,6 +111,7 @@ class MailNotificationOutboxRepository {
 
             connection.createStatement().use { statement ->
                 statement.executeUpdate("CREATE INDEX IF NOT EXISTS idx_outbox_history ON mail_notification_outbox(account_key, operation, id DESC)")
+                statement.executeUpdate("CREATE INDEX IF NOT EXISTS idx_outbox_stats ON mail_notification_outbox(account_key, operation, created_at)")
                 statement.executeUpdate(
                     """
                 CREATE INDEX IF NOT EXISTS idx_mail_notification_outbox_due

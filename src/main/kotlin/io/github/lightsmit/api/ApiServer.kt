@@ -24,6 +24,7 @@ import io.github.lightsmit.service.FunnelService
 import io.github.lightsmit.service.FunnelStep
 import io.github.lightsmit.storage.PromotionPlacement
 import io.github.lightsmit.storage.MailNotificationOutboxRepository
+import io.github.lightsmit.storage.statistics
 import io.github.lightsmit.config.MailAccountKeys
 import io.github.lightsmit.service.GroupLinkService
 import io.github.lightsmit.service.InboundMailService
@@ -1121,6 +1122,26 @@ class ApiServer(
                             call.application.environment.log.warn("Share preparation failed: {}", exception.javaClass.simpleName)
                             call.respond(HttpStatusCode.BadGateway, mapOf("error" to call.texts.browseFailed))
                         }
+                    }
+
+                    get("/notifications/stats") {
+                        val repo = notificationOutbox ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
+                        val owner = call.attributes[UserIdKey]
+                        val params = call.request.queryParameters
+                        val days = (params["days"] ?: "7").toIntOrNull()
+                        val requestedAccount = params["accountId"]?.toLongOrNull()
+                        val zone = runCatching { java.time.ZoneId.of(params["zone"] ?: "UTC") }.getOrNull()
+                        if (days == null || days !in setOf(7, 30, 90) || zone == null ||
+                            (params["accountId"] != null && (requestedAccount == null || requestedAccount <= 0))) {
+                            return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to call.texts.badRequest))
+                        }
+                        val accounts = accountService.list(owner).filter { requestedAccount == null || it.id == requestedAccount }
+                        if (requestedAccount != null && accounts.isEmpty()) {
+                            return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to call.texts.unavailable))
+                        }
+                        val keys = accounts.associate { MailAccountKeys.accountKey(it) to it.id }
+                        val privacy = notificationSettings?.get(owner)?.cardPrivacy ?: CardPrivacy.PRIVATE
+                        call.respond(repo.statistics(owner, keys, days, zone, privacy))
                     }
 
                     get("/notifications/history") {
