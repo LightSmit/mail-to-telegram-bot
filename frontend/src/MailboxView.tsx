@@ -536,22 +536,22 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
         </p>
       )}
 
-      {visible.length > 0 && <div className="chips" aria-label={ru ? 'Выбор писем' : 'Message selection'}>
+      {visible.length > 0 && <div className="mail-bulk-toolbar" aria-label={ru ? 'Выбор писем' : 'Message selection'}>
         <button type="button" className="chip" disabled={bulkBusy || loading} onClick={() => setSelection(selection === null ? new Set() : null)}>{selection === null ? (ru ? 'Выбрать' : 'Select') : (ru ? 'Отмена' : 'Cancel')}</button>
         {selection !== null && <>
-          <span role="status">{ru ? 'Выбрано: ' : 'Selected: '}{selected.length}</span>
+          <span className="mail-bulk-count" role="status">{ru ? 'Выбрано: ' : 'Selected: '}{selected.length}</span>
           <button type="button" className="chip" disabled={bulkBusy || loading} onClick={() => setSelection(new Set(selected.length === visible.length ? [] : visible.map(item => item.uid)))}>{selected.length === visible.length ? (ru ? 'Снять выбор' : 'Deselect all') : (ru ? 'Выбрать все показанные' : 'Select all shown')}</button>
-          {folder === 'inbox' && <><button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} onClick={() => void bulk('seen', true)}>{t.markRead}</button><button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} onClick={() => void bulk('seen', false)}>{t.markUnread}</button></>}
-          <button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} onClick={() => void bulk('starred', true)}>{t.starAdd}</button>
-          <button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} onClick={() => void bulk('starred', false)}>{t.starRemove}</button>
+          <div className="mail-bulk-actions">{folder === 'inbox' && <><button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} aria-label={t.markRead} title={t.markRead} onClick={() => void bulk('seen', true)}><Icon name="check" size={18} /><span>{ru ? 'Прочитано' : 'Read'}</span></button><button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} aria-label={t.markUnread} title={t.markUnread} onClick={() => void bulk('seen', false)}><Icon name="mail" size={18} /><span>{ru ? 'Не прочитано' : 'Unread'}</span></button></>}
+          <button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} aria-label={t.starAdd} title={t.starAdd} onClick={() => void bulk('starred', true)}><Icon name="star" size={18} /><span>{ru ? 'В важные' : 'Star'}</span></button>
+          <button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} aria-label={t.starRemove} title={t.starRemove} onClick={() => void bulk('starred', false)}><span className="mail-unstar-icon"><Icon name="star" size={18} /></span><span>{ru ? 'Из важных' : 'Unstar'}</span></button></div>
         </>}
       </div>}
       {visible.length > 0 && (
-        <ul className="mail-list">
+        <ul className="mail-list mailbox-polished" data-selecting={selection !== null || undefined}>
           {visible.map((item) => (
-            <li key={item.uid} className="mail-item" style={selection?.has(item.uid) ? { backgroundColor: 'var(--tg-theme-secondary-bg-color, rgba(128, 128, 128, 0.15))', boxShadow: 'inset 3px 0 var(--tg-theme-button-color, #2481cc)' } : undefined}>
+            <li key={item.uid} className="mail-item" data-selected={selection?.has(item.uid) || undefined} data-unread={!item.seen || undefined}>
               {selection !== null ? <>
-                <input type="checkbox" style={{ width: 20, height: 20, flexShrink: 0, alignSelf: 'center', accentColor: 'var(--tg-theme-button-color, #2481cc)' }} aria-label={displaySubject(item.subject)} checked={selection.has(item.uid)} disabled={bulkBusy} onChange={() => choose(item.uid)} />
+                <input type="checkbox" className="mail-select-check" aria-label={displaySubject(item.subject)} checked={selection.has(item.uid)} disabled={bulkBusy} onChange={() => choose(item.uid)} />
                 <button type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} aria-pressed={selection.has(item.uid)} disabled={bulkBusy} onClick={() => choose(item.uid)}><MailPreview item={item} sent={folder === 'sent'} /></button>
               </> : <>
               <StarButton starred={item.starred === true} onClick={() => toggleStar(item)} />
