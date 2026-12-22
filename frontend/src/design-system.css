@@ -1,0 +1,23 @@
+/* Shared visual foundation; feature-specific layouts remain independent. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
+  --radius-control: 16px; --radius-surface: 20px;
+  --type-caption: 13px; --type-body: 15px; --type-title: 24px;
+  --panel-radius: var(--radius-surface);
+  --panel-depth: var(--edge), 0 3px 12px #0000000d;
+}
+.screen-title { font-size: clamp(22px, 6vw, var(--type-title)); line-height: 1.2; letter-spacing: -.025em; font-weight: 700; }
+.screen-subtitle { font-size: var(--type-body); line-height: 1.45; }
+.group-title { font-size: var(--type-caption); line-height: 1.35; letter-spacing: .01em; }
+.row-title { font-size: var(--type-body); line-height: 1.35; }
+.row-subtitle { font-size: var(--type-caption); line-height: 1.4; }
+.group:not(.mailbox-stack) .row { min-height: 48px; }
+.mailbox-stack .row { border-radius: var(--radius-surface); padding: var(--space-3) var(--space-4); }
+.search-field, .input-box { min-height: 46px; }
+.input-box { border-radius: var(--radius-control); }
+.primary.big { min-height: 52px; }
+:is(.primary,.secondary,.tinted,.chip,.back-link):focus-visible { outline-offset: 3px; }
+:is(.screen-title,.screen-subtitle,.row-title,.row-subtitle) { overflow-wrap: anywhere; }
+@media (prefers-reduced-transparency: reduce) {
+  .mailbox-stack .row { background: var(--card); }
+}

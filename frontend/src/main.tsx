@@ -13,6 +13,7 @@ import './details.css'
 import './surfaces.css'
 import './admin.css'
 import './presentation.css'
+import './design-system.css'
 import './controls'
 
 document.documentElement.lang = lang;
