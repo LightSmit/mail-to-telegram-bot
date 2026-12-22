@@ -254,6 +254,15 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
   const [selection, setSelection] = useState<Set<number> | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const bulkLock = useRef(false);
+  const mutationLock = useRef(false);
+  const [mutationBusy, setMutationBusy] = useState(false);
+  const beginMutation = () => {
+    if (mutationLock.current || bulkLock.current || loading) return false;
+    mutationLock.current = true;
+    setMutationBusy(true);
+    return true;
+  };
+  const endMutation = () => { mutationLock.current = false; setMutationBusy(false); };
   const [folder, setFolder] = useState<Folder>('inbox');
   const [queryInput, setQueryInput] = useState(limited ? '' : initialQuery);
   const [query, setQuery] = useState(limited ? '' : initialQuery);
@@ -349,7 +358,7 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
     setError(null);
     setStarError(null);
     setLoading(true);
-  }, []);
+  }, [setLoading]);
 
   const changeFolder = (value: Folder) => {
     if (value === folder) return;
@@ -368,16 +377,17 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
   // Поиск запускается, когда пользователь перестал печатать.
   useEffect(() => {
     const next = queryInput.trim();
-    if (next === query) return;
+    if (next === query || mutationBusy || bulkBusy) return;
     const timer = setTimeout(() => {
+      if (mutationLock.current || bulkLock.current) return;
       resetList();
       setQuery(next);
     }, 600);
     return () => clearTimeout(timer);
-  }, [queryInput, query, resetList]);
+  }, [queryInput, query, resetList, mutationBusy, bulkBusy]);
 
   // Системная кнопка «Назад»: из письма - к списку, из списка - к ящикам
-  useEffect(() => showBackButton(() => { if (bulkBusy) return; if (selection !== null) setSelection(null); else if (openUid !== null) setOpenUid(null); else onClose(); }), [openUid, onClose, selection, bulkBusy]);
+  useEffect(() => showBackButton(() => { if (mutationLock.current || bulkLock.current) return; if (selection !== null) setSelection(null); else if (openUid !== null) setOpenUid(null); else onClose(); }), [openUid, onClose, selection]);
 
   const visible = useMemo(() => {
     const filtered = withAttachments ? items.filter((item) => item.hasAttachments) : items;
@@ -395,30 +405,35 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
   };
 
   const toggleRead = async (item: MailItem) => {
-    if (uidValidity === null || folder !== 'inbox') return;
+    if (uidValidity === null || folder !== 'inbox' || !beginMutation()) return;
     const id = requestId.current;
-    const seen = !item.seen;
+    const seen = !(shown.current.find(current => current.uid === item.uid) ?? item).seen;
     setStarError(null);
     try {
       const response = await request(`/accounts/${account.id}/messages/${item.uid}/${seen ? 'read' : 'unread'}?folder=${folder}&v=${uidValidity}`, 'POST');
       if (id !== requestId.current) return;
       if (response.ok) updateLocally(item.uid, { seen });
-      else setStarError(await readError(response, seen ? t.markReadFailed : t.markUnreadFailed));
+      else {
+        const message = await readError(response, seen ? t.markReadFailed : t.markUnreadFailed);
+        if (id === requestId.current) setStarError(message);
+      }
     } catch { if (id === requestId.current) setStarError(t.noServer); }
+    finally { endMutation(); }
   };
 
   // Звездочка из списка: сразу меняем на экране, при ошибке возвращаем
   const toggleStar = async (item: MailItem) => {
-    if (uidValidity === null) return;
+    if (uidValidity === null || !beginMutation()) return;
     const id = requestId.current;
-    const value = !item.starred;
+    const value = !(shown.current.find(current => current.uid === item.uid) ?? item).starred;
     setStarError(null);
-    updateLocally(item.uid, { starred: value });
-    if (!(await setStar(request, account.id, folder, uidValidity, item.uid, value))) {
+    try {
+      const ok = await setStar(request, account.id, folder, uidValidity, item.uid, value);
       if (id !== requestId.current) return;
-      updateLocally(item.uid, { starred: !value });
-      setStarError(t.starFailed);
-    }
+      if (ok) updateLocally(item.uid, { starred: value });
+      else setStarError(t.starFailed);
+    } catch { if (id === requestId.current) setStarError(t.starFailed); }
+    finally { endMutation(); }
   };
 
   const selected = visible.filter(item => selection?.has(item.uid));
@@ -428,7 +443,7 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
     return next;
   });
   const bulk = async (field: 'seen' | 'starred', value: boolean) => {
-    if (bulkLock.current || loading || uidValidity === null || !selected.length || (field === 'seen' && folder !== 'inbox')) return;
+    if (mutationLock.current || bulkLock.current || loading || uidValidity === null || !selected.length || (field === 'seen' && folder !== 'inbox')) return;
     bulkLock.current = true;
     setBulkBusy(true);
     setStarError(null);
@@ -470,7 +485,7 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
   return (
     <div className="mail-view">
       <div className="mail-head">
-        <button type="button" className="link-button back" disabled={bulkBusy} onClick={() => selection !== null ? setSelection(null) : onClose()}>{t.backToMailboxes}</button>
+        <button type="button" className="link-button back" disabled={mutationBusy || bulkBusy} onClick={() => selection !== null ? setSelection(null) : onClose()}>{t.backToMailboxes}</button>
         <div className="mail-title">
           <span className="mailbox-name">{account.name !== account.email ? account.name : account.email}</span>
           {account.name !== account.email && <span className="mailbox-address">{account.email}</span>}
@@ -478,8 +493,8 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
       </div>
 
       <div className="segmented" role="tablist">
-        <button type="button" role="tab" aria-selected={folder === 'inbox'} disabled={bulkBusy} onClick={() => changeFolder('inbox')}>{t.inbox}</button>
-        <button type="button" role="tab" aria-selected={folder === 'sent'} disabled={limited || bulkBusy} onClick={() => changeFolder('sent')}>
+        <button type="button" role="tab" aria-selected={folder === 'inbox'} disabled={mutationBusy || bulkBusy} onClick={() => changeFolder('inbox')}>{t.inbox}</button>
+        <button type="button" role="tab" aria-selected={folder === 'sent'} disabled={limited || mutationBusy || bulkBusy} onClick={() => changeFolder('sent')}>
           {t.sent}{limited && <span className="pro-badge">{t.proBadge}</span>}
         </button>
       </div>
@@ -490,20 +505,20 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
           type="search"
           placeholder={limited ? t.proSearchPlaceholder : t.searchPlaceholder}
           aria-label={limited ? t.proSearchPlaceholder : t.searchPlaceholder}
-          disabled={limited || bulkBusy}
+          disabled={limited || mutationBusy || bulkBusy}
           value={queryInput}
           onChange={(e) => setQueryInput(e.target.value)}
         />
       </label>
 
       <div className="chips">
-        <button type="button" className="chip" aria-pressed={unreadOnly} disabled={limited || bulkBusy} onClick={() => { resetList(); setUnreadOnly((value) => !value); }}>
+        <button type="button" className="chip" aria-pressed={unreadOnly} disabled={limited || mutationBusy || bulkBusy} onClick={() => { resetList(); setUnreadOnly((value) => !value); }}>
           {t.unread}{limited && <span className="pro-badge">{t.proBadge}</span>}
         </button>
-        <button type="button" className="chip" aria-pressed={starredOnly} disabled={limited || bulkBusy} onClick={() => { resetList(); setStarredOnly((value) => !value); }}>
+        <button type="button" className="chip" aria-pressed={starredOnly} disabled={limited || mutationBusy || bulkBusy} onClick={() => { resetList(); setStarredOnly((value) => !value); }}>
           {t.starredChip}{limited && <span className="pro-badge">{t.proBadge}</span>}
         </button>
-        <button type="button" className="chip" aria-pressed={withAttachments} disabled={bulkBusy} onClick={() => { setSelection(null); setWithAttachments((value) => !value); }}>
+        <button type="button" className="chip" aria-pressed={withAttachments} disabled={mutationBusy || bulkBusy} onClick={() => { setSelection(null); setWithAttachments((value) => !value); }}>
           {t.withAttachments}
         </button>
         <ChoiceMenu<Sort> className="chip-select" value={sort} onChange={setSort} label={t.sortLabel}
@@ -537,13 +552,13 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
       )}
 
       {visible.length > 0 && <div className="mail-bulk-toolbar" aria-label={ru ? 'Выбор писем' : 'Message selection'}>
-        <button type="button" className="chip" disabled={bulkBusy || loading} onClick={() => setSelection(selection === null ? new Set() : null)}>{selection === null ? (ru ? 'Выбрать' : 'Select') : (ru ? 'Отмена' : 'Cancel')}</button>
+        <button type="button" className="chip" disabled={mutationBusy || bulkBusy || loading} onClick={() => setSelection(selection === null ? new Set() : null)}>{selection === null ? (ru ? 'Выбрать' : 'Select') : (ru ? 'Отмена' : 'Cancel')}</button>
         {selection !== null && <>
           <span className="mail-bulk-count" role="status">{ru ? 'Выбрано: ' : 'Selected: '}{selected.length}</span>
-          <button type="button" className="chip" disabled={bulkBusy || loading} onClick={() => setSelection(new Set(selected.length === visible.length ? [] : visible.map(item => item.uid)))}>{selected.length === visible.length ? (ru ? 'Снять выбор' : 'Deselect all') : (ru ? 'Выбрать все показанные' : 'Select all shown')}</button>
-          <div className="mail-bulk-actions">{folder === 'inbox' && <><button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} aria-label={t.markRead} title={t.markRead} onClick={() => void bulk('seen', true)}><Icon name="check" size={18} /><span>{ru ? 'Прочитано' : 'Read'}</span></button><button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} aria-label={t.markUnread} title={t.markUnread} onClick={() => void bulk('seen', false)}><Icon name="mail" size={18} /><span>{ru ? 'Не прочитано' : 'Unread'}</span></button></>}
-          <button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} aria-label={t.starAdd} title={t.starAdd} onClick={() => void bulk('starred', true)}><Icon name="star" size={18} /><span>{ru ? 'В важные' : 'Star'}</span></button>
-          <button type="button" className="chip" disabled={bulkBusy || loading || !selected.length} aria-label={t.starRemove} title={t.starRemove} onClick={() => void bulk('starred', false)}><span className="mail-unstar-icon"><Icon name="star" size={18} /></span><span>{ru ? 'Из важных' : 'Unstar'}</span></button></div>
+          <button type="button" className="chip" disabled={mutationBusy || bulkBusy || loading} onClick={() => setSelection(new Set(selected.length === visible.length ? [] : visible.map(item => item.uid)))}>{selected.length === visible.length ? (ru ? 'Снять выбор' : 'Deselect all') : (ru ? 'Выбрать все показанные' : 'Select all shown')}</button>
+          <div className="mail-bulk-actions">{folder === 'inbox' && <><button type="button" className="chip" disabled={mutationBusy || bulkBusy || loading || !selected.length} aria-label={t.markRead} title={t.markRead} onClick={() => void bulk('seen', true)}><Icon name="check" size={18} /><span>{ru ? 'Прочитано' : 'Read'}</span></button><button type="button" className="chip" disabled={mutationBusy || bulkBusy || loading || !selected.length} aria-label={t.markUnread} title={t.markUnread} onClick={() => void bulk('seen', false)}><Icon name="mail" size={18} /><span>{ru ? 'Не прочитано' : 'Unread'}</span></button></>}
+          <button type="button" className="chip" disabled={mutationBusy || bulkBusy || loading || !selected.length} aria-label={t.starAdd} title={t.starAdd} onClick={() => void bulk('starred', true)}><Icon name="star" size={18} /><span>{ru ? 'В важные' : 'Star'}</span></button>
+          <button type="button" className="chip" disabled={mutationBusy || bulkBusy || loading || !selected.length} aria-label={t.starRemove} title={t.starRemove} onClick={() => void bulk('starred', false)}><span className="mail-unstar-icon"><Icon name="star" size={18} /></span><span>{ru ? 'Из важных' : 'Unstar'}</span></button></div>
         </>}
       </div>}
       {visible.length > 0 && (
@@ -551,11 +566,11 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
           {visible.map((item) => (
             <li key={item.uid} className="mail-item" data-selected={selection?.has(item.uid) || undefined} data-unread={!item.seen || undefined}>
               {selection !== null ? <>
-                <input type="checkbox" className="mail-select-check" aria-label={displaySubject(item.subject)} checked={selection.has(item.uid)} disabled={bulkBusy} onChange={() => choose(item.uid)} />
-                <button type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} aria-pressed={selection.has(item.uid)} disabled={bulkBusy} onClick={() => choose(item.uid)}><MailPreview item={item} sent={folder === 'sent'} /></button>
+                <input type="checkbox" className="mail-select-check" aria-label={displaySubject(item.subject)} checked={selection.has(item.uid)} disabled={mutationBusy || bulkBusy} onChange={() => choose(item.uid)} />
+                <button type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} aria-pressed={selection.has(item.uid)} disabled={mutationBusy || bulkBusy} onClick={() => choose(item.uid)}><MailPreview item={item} sent={folder === 'sent'} /></button>
               </> : <>
               <StarButton starred={item.starred === true} onClick={() => toggleStar(item)} />
-              <ContextButton type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => setOpenUid(item.uid)} menuTitle={displaySubject(item.subject)} swipeLeft={{label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}} swipeRight={folder === 'inbox' ? {label: item.seen ? t.markUnread : t.markRead, run: () => toggleRead(item)} : undefined} actions={[{label: openLabel, run: () => setOpenUid(item.uid)}, {label: ru ? 'Выбрать' : 'Select', run: () => { if (!bulkLock.current) setSelection(new Set([item.uid])); }}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}]}>
+              <ContextButton type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => { if (!mutationLock.current && !bulkLock.current && !loading) setOpenUid(item.uid); }} menuTitle={displaySubject(item.subject)} swipeLeft={{label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}} swipeRight={folder === 'inbox' ? {label: item.seen ? t.markUnread : t.markRead, run: () => toggleRead(item)} : undefined} actions={[{label: openLabel, run: () => { if (!mutationLock.current && !bulkLock.current && !loading) setOpenUid(item.uid); }}, {label: ru ? 'Выбрать' : 'Select', run: () => { if (!mutationLock.current && !bulkLock.current && !loading) setSelection(new Set([item.uid])); }}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}]}>
                 <MailPreview item={item} sent={folder === 'sent'} />
               </ContextButton>
               </>}
@@ -594,7 +609,7 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
         <button
           type="button"
           className="secondary more"
-          disabled={loading || bulkBusy}
+          disabled={loading || mutationBusy || bulkBusy}
           onClick={() => (query && nextCursor ? load(items.length, nextCursor) : load(items.length))}
         >
           {loading ? t.loading : query ? t.searchFurther : t.showMore}
