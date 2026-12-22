@@ -6,6 +6,8 @@ import { MailPreview, MessageView, StarButton, type MailItem } from '../MailboxV
 import { showBackButton } from '../telegram'
 import type { Account } from '../types'
 import { Avatar, Icon, ScreenHeader } from '../ui'
+import { ContextButton } from '../ContextButton'
+import { openLabel } from '../contextLabels'
 
 // Результат одного ящика: ищем во всех параллельно и показываем, кто ответил
 interface SearchGroup {
@@ -258,13 +260,14 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
                   {group.items.map((item) => (
                     <li key={item.uid} className="mail-item">
                       <StarButton starred={item.starred === true} onClick={() => toggleStar(group, item)} />
-                      <button
+                      <ContextButton
+                        menuTitle={item.subject || openLabel} actions={[{label: openLabel, run: () => { if (group.uidValidity != null) setOpen({ accountId: group.accountId, uid: item.uid, uidValidity: group.uidValidity }); }}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(group, item)}]}
                         type="button"
                         className={item.seen ? 'mail-row' : 'mail-row unread'}
                         onClick={() => group.uidValidity != null && setOpen({ accountId: group.accountId, uid: item.uid, uidValidity: group.uidValidity })}
                       >
                         <MailPreview item={item} />
-                      </button>
+                      </ContextButton>
                     </li>
                   ))}
                   {group.scanning && (

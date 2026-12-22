@@ -1,0 +1,3 @@
+.context-actions { display: grid; gap: 2px; margin-block: 8px; border-radius: 14px; overflow: hidden; }
+.context-actions .row { min-height: 48px; text-align: start; }
+button[aria-haspopup="dialog"] { -webkit-touch-callout: none; user-select: none; }

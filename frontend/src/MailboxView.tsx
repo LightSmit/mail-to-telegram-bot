@@ -7,6 +7,8 @@ import { MailLoading } from './MailLoading'
 import { MailHtml, MailText } from './MailHtml'
 import { downloadFile, pdfPreviewSupported, shareMessage, showBackButton } from './telegram'
 import { Avatar, Icon } from './ui'
+import { ContextButton } from './ContextButton'
+import { openLabel } from './contextLabels'
 
 type Sort = 'new' | 'old' | 'sender';
 
@@ -490,9 +492,9 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
           {visible.map((item) => (
             <li key={item.uid} className="mail-item">
               <StarButton starred={item.starred === true} onClick={() => toggleStar(item)} />
-              <button type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => setOpenUid(item.uid)}>
+              <ContextButton type="button" className={item.seen ? 'mail-row' : 'mail-row unread'} onClick={() => setOpenUid(item.uid)} menuTitle={displaySubject(item.subject)} actions={[{label: openLabel, run: () => setOpenUid(item.uid)}, {label: item.starred ? t.starRemove : t.starAdd, run: () => toggleStar(item)}]}>
                 <MailPreview item={item} sent={folder === 'sent'} />
-              </button>
+              </ContextButton>
             </li>
           ))}
         </ul>
@@ -744,7 +746,8 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
             <ul className="message-files">
               {message.attachments.map((name, index) => (
                 <li key={`${index}-${name}`} className="message-file">
-                  <button
+                  <ContextButton
+                    menuTitle={name} actions={[{label: openLabel, run: () => preview(index, name)}, {label: t.download, run: () => download(index, name)}, {label: t.share, run: () => share(index, name)}]}
                     type="button"
                     className="message-file-name"
                     disabled={fileBusy !== null}
@@ -754,7 +757,7 @@ export function MessageView({ accountId, folder, uid, uidValidity, request, onBa
                     {files?.find((file) => file.name === name) && (
                       <span className="message-file-size">{formatSize(files.find((file) => file.name === name)?.size ?? 0)}</span>
                     )}
-                  </button>
+                  </ContextButton>
                   <button
                     type="button"
                     className="icon-button"
