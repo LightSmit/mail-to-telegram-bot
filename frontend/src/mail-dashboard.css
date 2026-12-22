@@ -44,3 +44,18 @@
 .md-event > div { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
 .md-event-status { font-size:11px; border-radius:10px; padding:5px 7px; background:rgba(135,153,180,.13); text-align:right; }
 .md-event-status.sent { color:#57ad82; }.md-event-status.dead { color:#df8585; }.md-event-status.unknown { color:#d5a451; }
+
+/* Interactive activity and breakdowns */
+.md-chart-value { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:13px; }
+.md-chart-value strong { font-variant-numeric:tabular-nums; }
+.md-bars { overflow-x:auto; }
+.md-bars .md-bar-slot { appearance:none; border:0; background:transparent; padding:0 2px; min-width:12px; cursor:pointer; border-radius:4px; }
+.md-bars .md-bar-slot[aria-pressed=true] { background:rgba(120,175,233,.13); }
+.md-bars .md-bar-slot[aria-pressed=true] .md-bar { background:var(--accent,#78afe9); outline:1px solid currentColor; }
+.md-bars .md-bar-slot:focus-visible { outline:2px solid var(--accent,#78afe9); outline-offset:-2px; }
+.md-breakdown progress { appearance:none; border:0; border-radius:8px; height:6px; background:rgba(135,153,180,.2); overflow:hidden; }
+.md-breakdown progress::-webkit-progress-bar { background:rgba(135,153,180,.2); border-radius:8px; }
+.md-breakdown progress::-webkit-progress-value { background:#78afe9; border-radius:8px; }
+.md-breakdown progress::-moz-progress-bar { background:#78afe9; border-radius:8px; }
+.md-sender-identity { display:grid; gap:3px; min-width:0; overflow-wrap:anywhere; }
+.md-sender strong { flex-shrink:0; }

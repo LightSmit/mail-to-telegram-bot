@@ -38,15 +38,18 @@ function Metric({ title, value, note, tone }: {title: string; value: string; not
 }
 
 function DailyChart({ daily }: { daily: Stats['daily'] }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const active = daily.find(day => day.date === picked) ?? daily.at(-1);
   const max = Math.max(1, ...daily.map(day => day.counts.queued));
   return <Group title={tr('Почтовая активность', 'Mail activity')}>
     <div className="md-chart">
+      <div className="md-chart-value" role="status">{active && <><span>{dateLabel(active.date)}</span><strong>{number(active.counts.queued)} {tr('писем', 'messages')}</strong></>}</div>
       <div className="md-plot">
         <div className="md-axis"><span>{number(max)}</span><span>0</span></div>
-        <div className="md-bars" role="img" aria-label={tr('Столбчатый график по дням. Значения доступны под графиком.', 'Daily bar chart. Values are available below.')}>
-          {daily.map(day => <div key={day.date} className="md-bar-slot" title={dateLabel(day.date) + ': ' + number(day.counts.queued)}>
-            <span className="md-bar" style={{ height: (100 * day.counts.queued / max) + '%' }} />
-          </div>)}
+        <div className="md-bars" role="group" aria-label={tr('Столбчатый график по дням. Значения доступны под графиком.', 'Daily bar chart. Values are available below.')}>
+          {daily.map(day => <button type="button" key={day.date} className="md-bar-slot" aria-pressed={active?.date === day.date} aria-label={dateLabel(day.date) + ': ' + number(day.counts.queued)} onClick={() => setPicked(day.date)}>
+            <span className="md-bar" style={{ height: day.counts.queued === 0 ? '3px' : (100 * day.counts.queued / max) + '%' }} />
+          </button>)}
         </div>
       </div>
       <div className="md-chart-dates"><span>{daily[0] && dateLabel(daily[0].date)}</span><span>{daily.at(-1) && dateLabel(daily.at(-1)!.date)}</span></div>
@@ -127,20 +130,20 @@ export function MailDashboard({ section, accounts, onOpen, onHistory, onMailboxe
         <Metric title={tr('Писем за период', 'Mail in period')} value={number(stats.current.queued)} />
         <Metric title={tr('К предыдущему периоду', 'Vs previous period')} value={delta} />
       </div>}
-      <DailyChart daily={stats.daily} />
+      <DailyChart key={path} daily={stats.daily} />
       {overview ? <Group><Row accent title={tr('Подробная аналитика', 'Detailed analytics')} onClick={onAnalytics} /></Group> : <>
         <Group title={tr('По ящикам', 'By mailbox')}>
           {stats.accounts.map(item => {
             const mailbox = accounts.find(box => box.id === item.accountId);
             return mailbox ? <div className="md-breakdown" key={item.accountId}><button type="button" onClick={() => onOpen(mailbox)}>{displayName(mailbox)} <Icon name="chevron-right" size={14} /></button>
               <progress max={Math.max(1, stats.current.queued)} value={item.counts.queued} aria-label={tr('Доля писем в очереди', 'Share of queued mail')} />
-              <small>{number(item.counts.queued)} {tr('писем', 'messages')}</small></div> : null;
+              <small>{number(item.counts.queued)} {tr('писем', 'messages')} · {number(stats.current.queued ? Math.round(1000 * item.counts.queued / stats.current.queued) / 10 : 0)}%</small></div> : null;
           })}
         </Group>
         <Group title={tr('Частые отправители', 'Top senders')}>
           {!stats.sendersVisible ? <Row title={tr('Скрыто настройками конфиденциальности', 'Hidden by privacy settings')} /> :
             stats.topSenders.length === 0 ? <Row title={tr('Нет доступных данных', 'No available data')} /> :
-            stats.topSenders.map(sender => <div className="md-breakdown" key={sender.sender}><div className="md-sender"><span>{sender.sender}</span><strong>{number(sender.count)}</strong></div>
+            stats.topSenders.map(sender => <div className="md-breakdown" key={sender.sender}><div className="md-sender"><span className="md-sender-identity">{sender.sender.includes('<') && sender.sender.endsWith('>') ? <><span>{sender.sender.slice(0, sender.sender.lastIndexOf('<')).trim().replace(/^"|"$/g, '') || sender.sender.slice(sender.sender.lastIndexOf('<') + 1, -1)}</span>{sender.sender.slice(0, sender.sender.lastIndexOf('<')).trim() && <small>{sender.sender.slice(sender.sender.lastIndexOf('<') + 1, -1)}</small>}</> : sender.sender}</span><strong>{number(sender.count)}</strong></div>
               <progress max={Math.max(1, stats.topSenders[0].count)} value={sender.count} aria-label={tr('Количество писем', 'Message count')} /></div>)}
         </Group>
       </>}
