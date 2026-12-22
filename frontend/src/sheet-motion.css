@@ -1,0 +1,10 @@
+/* Shared sheet interaction */
+.sheet-backdrop { background: rgb(0 0 0 / var(--sheet-dim, .48)); }
+.sheet { border-radius: 28px 28px 0 0; transform: translateY(var(--sheet-offset, 0px)); transition: transform .28s cubic-bezier(.2,.8,.2,1); overscroll-behavior: contain; }
+.sheet[data-dragging] { transition: none; animation: none; }
+.sheet-handle { display: grid; place-items: center; min-height: 30px; touch-action: none; cursor: grab; flex-shrink: 0; }
+.sheet-handle:active { cursor: grabbing; }
+.sheet-handle .sheet-grip { margin: 0; width: 38px; height: 5px; }
+.sheet:focus { outline: none; }
+.sheet-title { letter-spacing: -.025em; }
+@media (prefers-reduced-motion: reduce) { .sheet { transition: none; animation: none; } }

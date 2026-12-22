@@ -319,18 +319,60 @@ export function WheelPicker({ options, value, onChange, label }: {
 
 /** Нижняя шторка поверх экрана. */
 export function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; y: number; offset: number } | null>(null);
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panel.current?.focus({ preventScroll: true });
+    return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      const el = panel.current;
+      if (!el || document.querySelectorAll('.sheet')[document.querySelectorAll('.sheet').length - 1] !== el) return;
+      if (event.key === 'Escape') { event.preventDefault(); onClose(); }
+      if (event.key !== 'Tab') return;
+      const items = Array.from(el.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')).filter(item => item.getClientRects().length > 0);
+      const first = items[0], last = items[items.length - 1];
+      if (!first || !last) { event.preventDefault(); el.focus(); return; }
+      if (!items.includes(document.activeElement as HTMLElement) || (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        event.preventDefault(); (event.shiftKey ? last : first).focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-
+  const reset = () => {
+    drag.current = null;
+    panel.current?.removeAttribute('data-dragging');
+    panel.current?.style.removeProperty('--sheet-offset');
+    panel.current?.parentElement?.style.removeProperty('--sheet-dim');
+  };
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
-        <div className="sheet-grip" aria-hidden="true" />
+      <div ref={panel} tabIndex={-1} className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
+        <div className="sheet-handle" aria-hidden="true"
+          onPointerDown={event => {
+            if (!event.isPrimary || event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { id: event.pointerId, y: event.clientY, offset: 0 };
+            panel.current?.setAttribute('data-dragging', '');
+          }}
+          onPointerMove={event => {
+            const g = drag.current;
+            if (!g || g.id !== event.pointerId) return;
+            g.offset = Math.max(0, event.clientY - g.y);
+            panel.current?.style.setProperty('--sheet-offset', g.offset + 'px');
+            panel.current?.parentElement?.style.setProperty('--sheet-dim', String(Math.max(.12, .48 - g.offset / 700)));
+          }}
+          onPointerUp={event => {
+            const g = drag.current;
+            if (!g || g.id !== event.pointerId) return;
+            const close = g.offset > Math.min(120, (panel.current?.offsetHeight ?? 400) * .3);
+            reset(); if (close) onClose();
+          }} onPointerCancel={reset} onLostPointerCapture={reset}>
+          <div className="sheet-grip" />
+        </div>
         <h2 className="sheet-title">{title}</h2>
         {children}
       </div>
