@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import './App.css'
 import { useTabSlide } from './useTabSlide'
 import { pulse } from './feedback'
@@ -101,11 +101,26 @@ function App() {
   const reset = (routes: Route[] = []) => setStack(routes);
   const top = stack[stack.length - 1];
 
-  // Новый экран - с начала страницы
-  useEffect(() => {
-    window.scrollTo(0, 0);
-    mainRef.current?.scrollTo(0, 0);
-  }, [stack.length, tab]);
+  const scrollPositions = useRef(new Map<string, { page: number; main: number }>());
+  const screenKey = top ? JSON.stringify([tab, stack.length, top.name, 'id' in top ? top.id : 'accountId' in top ? top.accountId : null, 'uid' in top ? top.uid : null]) : tab;
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const saved = scrollPositions.current.get(screenKey);
+    window.scrollTo(0, saved?.page ?? 0);
+    main.scrollTo(0, saved?.main ?? 0);
+    const positions = scrollPositions.current;
+    const record = () => {
+      positions.set(screenKey, { page: window.scrollY, main: main.scrollTop });
+      if (positions.size > 64) positions.delete(positions.keys().next().value!);
+    };
+    window.addEventListener('scroll', record, { passive: true });
+    main.addEventListener('scroll', record, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', record);
+      main.removeEventListener('scroll', record);
+    };
+  }, [screenKey]);
 
   // Системная кнопка «Назад» Telegram; письма управляют ею сами
   useEffect(() => {
@@ -576,7 +591,7 @@ function App() {
     <div className={showTabs ? 'tab-layout' : undefined}>
       {sky && <Sky />}
       <main ref={mainRef} className={showTabs ? 'app with-tabs' : 'app'}>
-        {top ? <div key={stack.length} className="screen-enter">{renderRoute(top)}</div> : <div key={tab} className="screen-fade">{renderTab()}</div>}
+        {top ? <div key={screenKey} className="screen-enter">{renderRoute(top)}</div> : <div key={tab} className="screen-fade">{renderTab()}</div>}
       </main>
 
       {notice && <Notice kind={notice.kind} text={notice.text} onClose={() => setNotice(null)} />}

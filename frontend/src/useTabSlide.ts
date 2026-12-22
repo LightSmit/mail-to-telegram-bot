@@ -14,6 +14,7 @@ function clearPreview(gesture: Gesture | null) {
   if (!gesture) return
   gesture.track.removeAttribute('data-sliding')
   gesture.track.style.removeProperty('--tab-preview')
+  gesture.track.style.removeProperty('--tab-stretch')
 }
 
 // Move only the indicator during the gesture. Opening a screen may start requests.
@@ -89,6 +90,7 @@ export function useTabSlide(count: number, current: number, select: (index: numb
     const center = g.start + delta + offset * Math.min(1, 2 * Math.abs(delta))
     const position = Math.max(0, Math.min(count - 1, center))
     g.track.style.setProperty('--tab-preview', position * 100 + '%')
+    g.track.style.setProperty('--tab-stretch', String(1 + Math.min(.13, Math.abs(delta) * .09)))
   }
 
   function onClickCapture(e: MouseEvent<HTMLElement>) {
