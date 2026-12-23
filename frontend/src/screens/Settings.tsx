@@ -117,14 +117,17 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
         <div className="personalization-options" role="group" aria-label={t.animatedBg}>
           {([false, true] as const).map(value => (
             <button key={String(value)} type="button" className="personalization-option" aria-pressed={sky === value} onClick={() => onSky(value)}>
-              <span className={value ? "personalization-sample stars" : "personalization-sample"} aria-hidden="true"><i /><i /><i /></span>
+              <span className={value ? "personalization-sample stars" : "personalization-sample"} aria-hidden="true">
+                {value && <span className="personalization-preview-sky">{Array.from({ length: 9 }, (_, index) => <i key={index} />)}</span>}
+                <span className="personalization-preview-title">{ru ? 'Моя почта' : 'My mail'}</span>
+                <span className="personalization-preview-mail"><span className="personalization-preview-avatar"><Icon name="globe" size={12} /></span><span><b>{ru ? 'Входящие' : 'Inbox'}</b><small>{ru ? 'Новое письмо' : 'New message'}</small></span></span>
+                <span className="personalization-preview-nav"><Icon name="globe" size={12} /><Icon name="sparkle" size={12} /><Icon name="lock" size={12} /></span>
+              </span>
               <span className="personalization-option-label">{value ? (ru ? 'Анимированный' : 'Animated') : (ru ? 'Статичный' : 'Static')}{sky === value && <Icon name="check" size={16} />}</span>
             </button>
           ))}
         </div>
-        <Row icon="sparkle" iconBg="#5A4FB3" title={t.animatedBg} subtitle={t.animatedBgHint}>
-          <Switch checked={sky} onChange={onSky} label={t.animatedBg} />
-        </Row>
+        <p className="personalization-preview-hint">{t.animatedBgHint}</p>
       </Group>
 
         <PresentationSettings />

@@ -4,9 +4,31 @@
 .personalization-option { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-color: color-mix(in srgb,currentColor 18%,transparent); border-radius: 14px; padding: 6px; min-width: 0; text-align: start; cursor: pointer; }
 .personalization-option[aria-pressed=true] { border-color: var(--tg-theme-button-color,#86aee0); box-shadow: inset 0 0 0 1px var(--tg-theme-button-color,#86aee0); }
 .personalization-option:focus-visible { outline: 2px solid var(--tg-theme-button-color,#86aee0); outline-offset: 3px; }
-.personalization-sample { display: grid; align-content: center; gap: 5px; padding: 12px; height: 76px; border-radius: 9px; background: color-mix(in srgb,currentColor 8%,transparent); }
-.personalization-sample.stars { background: radial-gradient(circle at 15% 20%,#b5caff 1px,transparent 2px),radial-gradient(circle at 80% 75%,#b5caff 1px,transparent 2px),linear-gradient(135deg,#252b50,#101b30); }
-.personalization-sample i { display: block; height: 8px; border-radius: 4px; background: color-mix(in srgb,currentColor 20%,transparent); }
-.personalization-sample.stars i { background: #8496bc66; }
-.personalization-sample i:last-child { width: 65%; }
 .personalization-option-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; padding: 8px 2px 3px; overflow-wrap: anywhere; }
+
+.personalization-sample { position: relative; isolation: isolate; overflow: hidden; display: grid; align-content: space-between; gap: 7px; padding: 9px; min-height: 112px; border-radius: 9px; background: var(--bg,#101722); color: var(--text,#e8eef8); }
+.personalization-sample.stars { background: radial-gradient(ellipse at 12% 10%,#34345e 0%,transparent 65%),var(--bg,#101722); }
+.personalization-preview-title { font-size: 11px; font-weight: 700; position: relative; }
+.personalization-preview-mail { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 7px; background: color-mix(in srgb,var(--card,#263344) 85%,transparent); position: relative; min-width: 0; }
+.personalization-preview-mail > span:last-child { min-width: 0; display: grid; gap: 2px; }
+.personalization-preview-mail b,.personalization-preview-mail small { font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personalization-preview-mail small { opacity: .7; }
+.personalization-preview-avatar { display: grid; place-items: center; width: 23px; height: 23px; flex: 0 0 23px; border-radius: 50%; background: #476d9c; color: white; }
+.personalization-preview-nav { position: relative; display: flex; justify-content: space-around; padding: 5px; border-radius: 20px; background: color-mix(in srgb,var(--card,#263344) 85%,transparent); }
+.personalization-preview-sky { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
+.personalization-preview-sky i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #c4d7ff; animation: personalization-twinkle 3s ease-in-out infinite alternate; }
+.personalization-preview-sky i:nth-child(1) { left: 7%; top: 5%; animation-delay: -0.00s; }
+.personalization-preview-sky i:nth-child(2) { left: 44%; top: 34%; animation-delay: -0.47s; }
+.personalization-preview-sky i:nth-child(3) { left: 81%; top: 63%; animation-delay: -0.94s; }
+.personalization-preview-sky i:nth-child(4) { left: 30%; top: 92%; animation-delay: -1.41s; }
+.personalization-preview-sky i:nth-child(5) { left: 67%; top: 31%; animation-delay: -1.88s; }
+.personalization-preview-sky i:nth-child(6) { left: 16%; top: 60%; animation-delay: -2.35s; }
+.personalization-preview-sky i:nth-child(7) { left: 53%; top: 89%; animation-delay: -2.82s; }
+.personalization-preview-sky i:nth-child(8) { left: 90%; top: 28%; animation-delay: -3.29s; }
+.personalization-preview-sky i:nth-child(9) { left: 39%; top: 57%; animation-delay: -3.76s; }
+@keyframes personalization-twinkle { from { opacity: .25; transform: translateY(2px); } to { opacity: 1; transform: translateY(-3px); } }
+.personalization-preview-hint { margin: 0; padding: 0 12px 12px; font-size: 12px; opacity: .75; }
+.personalization-option { transition: border-color .18s ease, box-shadow .18s ease; }
+:root[data-tg-scheme='light'] .personalization-sample.stars { background: var(--bg,#fff); }
+:root[data-tg-scheme='light'] .personalization-preview-sky { display: none; }
+@media (prefers-reduced-motion: reduce) { .personalization-preview-sky { display: none; } .personalization-option { transition: none; } .personalization-sample.stars { background: var(--bg,#101722); } }
