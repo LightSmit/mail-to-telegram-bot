@@ -46,17 +46,27 @@ internal object RichEmailFormatter {
                 if (style.contains("text-decoration:underline")) element.wrapInner("<u></u>")
             }
         }
+        // Remove spacer blocks, but preserve meaningful cells, media and preformatted text.
+        for (element in source.select("p,div,section,article,center").toList().asReversed()) {
+            if (element.closest("pre") != null) continue
+            if (element.text().replace('\u00a0', ' ').isBlank() &&
+                element.select("img,hr,table,pre").isEmpty()) element.remove()
+        }
         // Process innermost tables first. Layout tables are containers, not data grids.
         for (table in source.select("table").toList().asReversed()) {
             val rows = table.select("tr").filter { it.closest("table") === table }
-            val cells = rows.map { row -> row.children().filter { it.tagName() in setOf("td", "th") } }
-            val grid = rows.isNotEmpty() && rows.size <= 80 && cells.any { it.size >= 2 } &&
+            for (row in rows) {
+                if (row.text().replace('\u00a0', ' ').isBlank() && row.select("img,hr,table,pre").isEmpty()) row.remove()
+            }
+            val activeRows = rows.filter { it.parent() != null }
+            val cells = activeRows.map { row -> row.children().filter { it.tagName() in setOf("td", "th") } }
+            val grid = activeRows.isNotEmpty() && activeRows.size <= 80 && cells.any { it.size >= 2 } &&
                 cells.all { row -> row.isNotEmpty() && row.size <= 20 && row.all { cell ->
                     cell.select("table,img,ul,ol,blockquote,hr,div,p,section,article,h1,h2,h3,h4,h5,h6").isEmpty() &&
                         !cell.hasAttr("rowspan") && !cell.hasAttr("colspan")
                 } }
             if (!grid) {
-                for (row in rows) {
+                for (row in activeRows) {
                     for (cell in row.children().filter { it.tagName() in setOf("td", "th") }) cell.tagName("div")
                     row.tagName("div")
                 }
@@ -67,8 +77,7 @@ internal object RichEmailFormatter {
         // Rich HTML uses paragraphs for block boundaries; div alone may collapse to whitespace.
         source.select("div,section,article,center").toList().asReversed().forEach { element ->
             if (element.select("div,p,table,img,ul,ol,blockquote,hr,h1,h2,h3,h4,h5,h6,section,article,center").any { it !== element }) {
-                element.before("<br>")
-                element.after("<br>")
+                // Block children already supply boundaries. Do not add a break for every ancestor.
                 element.unwrap()
             } else if (element.text().isBlank()) {
                 element.unwrap()
@@ -77,6 +86,7 @@ internal object RichEmailFormatter {
         val safe = Safelist.none().addTags("p", "br", "b", "strong", "i", "em", "u", "s", "del", "code", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "a", "img", "hr", "table", "tbody", "thead", "tfoot", "tr", "td", "th")
             .addAttributes("a", "href").addProtocols("a", "href", "https", "http", "mailto", "tel")
             .addAttributes("img", "src").addProtocols("img", "src", "tg")
+        source.outputSettings().prettyPrint(false)
         val cleaned = Jsoup.clean(source.body().html(), "", safe, org.jsoup.nodes.Document.OutputSettings().prettyPrint(false))
         if (cleaned.isBlank() || cleaned.length > 30000) return null
         return RichEmail(cleaned, images)

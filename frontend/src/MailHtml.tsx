@@ -108,6 +108,7 @@ export function MailHtml({ html, caution = false }: { html: string; caution?: bo
 html,body{margin:0;padding:0;background:#fff;color:#1b1f24;}
 body{padding:12px;font:15px/1.45 -apple-system,Roboto,'Segoe UI',sans-serif;overflow-wrap:anywhere;}
 img{max-width:100%;height:auto;}
+${!images ? `img:not([src^="data:"]){visibility:hidden!important;}` : ''}
 a{color:#1a73e8;}
 a{cursor:pointer;}
 ${adapt ? `body > :first-child { margin-block-start: 0; }
@@ -172,14 +173,19 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
       if (!linked && next.readyState !== 'loading') {
         if (!images) {
           for (const image of next.body.querySelectorAll<HTMLImageElement>('img')) {
-            if (!/^(?:https?:)?\/\//i.test(image.getAttribute('src') ?? '') && !image.hasAttribute('srcset')) continue;
+            const src = (image.getAttribute('src') ?? '').trim();
+            if (/^data:/i.test(src) && !image.hasAttribute('srcset')) continue;
+            if (image.getAttribute('width') === '1' || image.getAttribute('height') === '1') {
+              image.remove();
+              continue;
+            }
             const placeholder = next.createElement('span');
             placeholder.textContent = t.showImages;
-            placeholder.style.cssText = 'display:block;padding:8px;text-align:center;color:#64748b;background:#eef2f6;border-radius:6px;font:12px sans-serif';
+            placeholder.style.cssText = 'display:block;box-sizing:border-box;max-width:100%;height:auto;min-height:0;margin:4px 0;padding:8px;text-align:center;color:#475569;background:#eef2f6;border-radius:6px;font:12px/1.4 sans-serif;white-space:normal;overflow-wrap:anywhere';
             image.replaceWith(placeholder);
           }
         }
-        if (adapt) trimOpening(next.body);
+        trimOpening(next.body);
         linkifyMail(next);
         setHasLinks(!!next.body.querySelector('a'));
         linked = true;

@@ -25,6 +25,15 @@ class RichEmailTest {
     }
 
     @Test
+    fun removesDecorativeSpacingWithoutLosingContent() {
+        val result = assertNotNull(RichEmailFormatter.format("""<div><div><p>First</p><p>&nbsp;</p><table><tr><td>&nbsp;</td><td><br></td></tr><tr><td>Date</td><td>Today</td></tr><tr><td>Total</td><td>10</td></tr></table><p>Last</p></div></div>"""))
+        val body = org.jsoup.Jsoup.parseBodyFragment(result.html)
+        assertEquals(2, body.select("tr").size)
+        assertEquals(0, body.select("br").size)
+        assertEquals("First Date Today Total 10 Last", body.text())
+    }
+
+    @Test
     fun keepsMediaOutsideLayoutTables() {
         val result = assertNotNull(RichEmailFormatter.format("""<table><tr><td>Receipt</td><td><img src="data:image/png;base64,AQID"></td></tr></table>"""))
         val body = org.jsoup.Jsoup.parseBodyFragment(result.html)
