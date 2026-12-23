@@ -15,4 +15,21 @@ class RichEmailTest {
         assertFalse(result.html.contains("example.org"))
         assertFalse(result.html.contains("alert"))
     }
+    @Test
+    fun preservesDataTablesAndFlattensLayout() {
+        val result = assertNotNull(RichEmailFormatter.format("""<table><tr><td><table><tr><td>Date</td><td>Today</td></tr><tr><td>Total</td><td><span style="font-weight:700">217.95</span></td></tr></table></td></tr></table>"""))
+        val body = org.jsoup.Jsoup.parseBodyFragment(result.html)
+        assertEquals(1, body.select("table").size)
+        assertEquals(2, body.select("tr").size)
+        assertEquals("217.95", body.select("b").text())
+    }
+
+    @Test
+    fun keepsMediaOutsideLayoutTables() {
+        val result = assertNotNull(RichEmailFormatter.format("""<table><tr><td>Receipt</td><td><img src="data:image/png;base64,AQID"></td></tr></table>"""))
+        val body = org.jsoup.Jsoup.parseBodyFragment(result.html)
+        assertTrue(body.select("table").isEmpty())
+        assertEquals(1, body.select("img").size)
+        assertEquals("Receipt", body.select("p").text())
+    }
 }

@@ -170,6 +170,15 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
         }
       }
       if (!linked && next.readyState !== 'loading') {
+        if (!images) {
+          for (const image of next.body.querySelectorAll<HTMLImageElement>('img')) {
+            if (!/^(?:https?:)?\/\//i.test(image.getAttribute('src') ?? '') && !image.hasAttribute('srcset')) continue;
+            const placeholder = next.createElement('span');
+            placeholder.textContent = t.showImages;
+            placeholder.style.cssText = 'display:block;padding:8px;text-align:center;color:#64748b;background:#eef2f6;border-radius:6px;font:12px sans-serif';
+            image.replaceWith(placeholder);
+          }
+        }
         if (adapt) trimOpening(next.body);
         linkifyMail(next);
         setHasLinks(!!next.body.querySelector('a'));
@@ -189,7 +198,7 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
       window.removeEventListener('resize', fit);
       detach();
     };
-  }, [doc, adapt, html, caution]);
+  }, [doc, adapt, html, caution, images]);
 
   return (
     <div className="mail-html">
