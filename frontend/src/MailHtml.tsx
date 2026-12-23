@@ -124,19 +124,28 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
     let current: Document | undefined;
     let linked = false;
     let observer: ResizeObserver | undefined;
+    let pending = 0;
 
     const onLink = (event: MouseEvent) => followLink(event, caution, items => setLinks({ html, items }));
 
-    const fit = () => {
+    const measure = () => {
+      pending = 0;
       const document = element.contentDocument;
       if (!document?.body) return;
       const body = document.body;
       // Широкое письмо (600-800px) уменьшаем по ширине рамки, а не прокручиваем вбок
       body.style.removeProperty('zoom');
       const available = element.clientWidth;
+      if (available <= 0) return;
       const wide = document.documentElement.scrollWidth;
       if (wide > available + 4) body.style.setProperty('zoom', String(available / wide));
-      setHeight(Math.ceil(document.documentElement.getBoundingClientRect().height) + 2);
+      const bounds = body.getBoundingClientRect();
+      const zoom = wide > available + 4 ? available / wide : 1;
+      const nextHeight = Math.max(58, Math.ceil(Math.max(bounds.bottom, body.scrollHeight * zoom)) + 4);
+      setHeight(previous => Math.abs(previous - nextHeight) > 2 ? nextHeight : previous);
+    };
+    const fit = () => {
+      if (!pending) pending = window.requestAnimationFrame(measure);
     };
 
     const detach = () => {
@@ -175,6 +184,7 @@ ${adapt ? `body > :first-child { margin-block-start: 0; }
     window.addEventListener('resize', fit);
     return () => {
       window.cancelAnimationFrame(initial);
+      if (pending) window.cancelAnimationFrame(pending);
       element.removeEventListener('load', attach);
       window.removeEventListener('resize', fit);
       detach();

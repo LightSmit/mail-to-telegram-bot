@@ -160,7 +160,7 @@ function App() {
       if (response.ok) {
         const result: Account[] = await response.json();
         if (generation === accountRequest.current) {
-          setAccounts(result);
+          setAccounts(previous => JSON.stringify(previous) === JSON.stringify(result) ? previous : result);
           setLoaded(true);
         }
       } else if (!silent) {

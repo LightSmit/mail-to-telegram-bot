@@ -18,6 +18,7 @@ import './navigation-motion.css'
 import './sheet-motion.css'
 import './context-actions.css'
 import './mail-swipe.css'
+import './stabilization.css'
 import './controls'
 
 document.documentElement.lang = lang;

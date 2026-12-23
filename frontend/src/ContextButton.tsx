@@ -72,7 +72,7 @@ export function ContextButton({ actions, menuTitle, children, onClick, swipeLeft
         onClick?.(event)
       }}
     >{children}</button>
-    {open && createPortal(<Sheet title={menuTitle} onClose={close}>
+    {open && createPortal(<Sheet title={menuTitle} onClose={close} variant="context">
       <div className="context-actions">{menu.map(action =>
         <Row key={action.label} title={action.label} onClick={() => { close(); action.run() }} />
       )}</div>

@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 
 // Анимированное звездное небо за всем приложением. Рисуется кодом (ничего не скачивается),
 // в светлой теме Telegram и при «уменьшить движение» выключается через CSS.
@@ -28,8 +28,14 @@ function makeStars() {
 
 export const Sky = memo(function Sky() {
   const stars = useMemo(makeStars, []);
+  const [paused, setPaused] = useState(() => document.hidden);
+  useEffect(() => {
+    const update = () => setPaused(document.hidden);
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
   return (
-    <div className="sky" aria-hidden="true">
+    <div className="sky" data-paused={paused} aria-hidden="true">
       <div className="sky-drift">
         <div className="nebula nebula-violet" />
         <div className="nebula nebula-blue" />

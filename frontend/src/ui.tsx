@@ -319,7 +319,7 @@ export function WheelPicker({ options, value, onChange, label }: {
 }
 
 /** Нижняя шторка поверх экрана. */
-export function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Sheet({ title, children, onClose, variant }: { title: string; children: ReactNode; onClose: () => void; variant?: 'context' }) {
   const panel = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; y: number; offset: number } | null>(null);
   useEffect(() => {
@@ -350,8 +350,8 @@ export function Sheet({ title, children, onClose }: { title: string; children: R
     panel.current?.parentElement?.style.removeProperty('--sheet-dim');
   };
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div ref={panel} tabIndex={-1} className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
+    <div className="sheet-backdrop" data-variant={variant} onClick={onClose}>
+      <div ref={panel} tabIndex={-1} className="sheet" data-variant={variant} role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
         <div className="sheet-handle" aria-hidden="true"
           onPointerDown={event => {
             if (!event.isPrimary || event.button !== 0) return;
