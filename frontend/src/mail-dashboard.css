@@ -59,3 +59,12 @@
 .md-breakdown progress::-moz-progress-bar { background:#78afe9; border-radius:8px; }
 .md-sender-identity { display:grid; gap:3px; min-width:0; overflow-wrap:anywhere; }
 .md-sender strong { flex-shrink:0; }
+
+.md-overview-toggle { align-self: flex-end; color: var(--tg-theme-link-color, #87aee0); background: transparent; border: 0; padding: 8px 0; cursor: pointer; }
+.md-overview-editor { padding: 12px; display: grid; gap: 10px; }
+.md-overview-option { display: flex; align-items: center; gap: 8px; }
+.md-overview-option label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.md-overview-option button { min-width: 36px; min-height: 36px; border-radius: 8px; color: inherit; background: transparent; border: 1px solid currentColor; }
+.md-overview-option button:disabled { opacity: .3; }
+.md-overview-block { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.md-overview-block:empty { display: none; }
