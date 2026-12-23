@@ -1,3 +1,4 @@
+import '../personalization.css'
 import { feedbackEnabled, hasFeedback, saveFeedback } from '../feedback'
 import { PrivacySettings } from '../Privacy'
 import { PresentationSettings } from './PresentationSettings'
@@ -88,6 +89,47 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
     <div className="screen settings-screen">
       <ScreenHeader large title={t.tabSettings} />
 
+      <section className="personalization-section" aria-labelledby="personalization-heading">
+        <h2 id="personalization-heading" className="personalization-heading">{ru ? 'Персонализация' : 'Personalization'}</h2>
+      <Group icon="globe" title={ru ? 'Язык и взаимодействие' : 'Language and interaction'} className="personalization-group">
+        <Row icon="globe" iconBg="#2F6FB5" title={t.languageLabel}>
+          <div className="mini-segmented" role="group" aria-label={t.languageLabel}>
+            {(['ru', 'en'] as const).map((value) => (
+              <button key={value} type="button" aria-pressed={lang === value} onClick={() => chooseLang(value)}>
+                {value.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </Row>
+        {hasFeedback && (
+          <Row icon="pulse" iconBg="#257A94" title={t.hapticLabel}>
+            <span className="feedback-setting">
+              <Switch checked={haptics} label={t.hapticLabel} onChange={value => {
+                saveFeedback(value);
+                setHaptics(value);
+              }} />
+            </span>
+          </Row>
+        )}
+      </Group>
+
+      <Group icon="sparkle" title={ru ? 'Оформление' : 'Appearance'} className="personalization-group">
+        <div className="personalization-options" role="group" aria-label={t.animatedBg}>
+          {([false, true] as const).map(value => (
+            <button key={String(value)} type="button" className="personalization-option" aria-pressed={sky === value} onClick={() => onSky(value)}>
+              <span className={value ? "personalization-sample stars" : "personalization-sample"} aria-hidden="true"><i /><i /><i /></span>
+              <span className="personalization-option-label">{value ? (ru ? 'Анимированный' : 'Animated') : (ru ? 'Статичный' : 'Static')}{sky === value && <Icon name="check" size={16} />}</span>
+            </button>
+          ))}
+        </div>
+        <Row icon="sparkle" iconBg="#5A4FB3" title={t.animatedBg} subtitle={t.animatedBgHint}>
+          <Switch checked={sky} onChange={onSky} label={t.animatedBg} />
+        </Row>
+      </Group>
+
+        <PresentationSettings />
+      </section>
+
       <PrivacySettings />
 
       {settings && (
@@ -139,37 +181,11 @@ export function SettingsScreen({ load, save, saveLanguage, sky, onSky, onDeleteA
       )}
 
       <Group>
-        <Row icon="globe" iconBg="#2F6FB5" title={t.languageLabel}>
-          <div className="mini-segmented" role="group" aria-label={t.languageLabel}>
-            {(['ru', 'en'] as const).map((value) => (
-              <button key={value} type="button" aria-pressed={lang === value} onClick={() => chooseLang(value)}>
-                {value.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </Row>
-        {hasFeedback && (
-          <Row icon="pulse" iconBg="#257A94" title={t.hapticLabel}>
-            <span className="feedback-setting">
-              <Switch checked={haptics} label={t.hapticLabel} onChange={value => {
-                saveFeedback(value);
-                setHaptics(value);
-              }} />
-            </span>
-          </Row>
-        )}
-        <Row icon="sparkle" iconBg="#5A4FB3" title={t.animatedBg} subtitle={t.animatedBgHint}>
-          <Switch checked={sky} onChange={onSky} label={t.animatedBg} />
-        </Row>
-      </Group>
-
-      <Group>
         <Row icon="bell" iconBg="#2F6FB5" title={lang === 'ru' ? 'История доставки' : 'Delivery history'}
           subtitle={lang === 'ru' ? 'Отправленные уведомления и ошибки' : 'Sent notifications and delivery issues'}
           onClick={onNotificationHistory} />
       </Group>
 
-      <PresentationSettings />
 
       {newsChannel && /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(newsChannel) && (
         <Group>

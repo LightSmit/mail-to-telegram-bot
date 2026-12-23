@@ -1,0 +1,12 @@
+.personalization-section { display: grid; gap: 12px; min-width: 0; }
+.personalization-heading { font-size: 20px; font-weight: 650; margin: 8px 0 0; }
+.personalization-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding: 12px; }
+.personalization-option { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-color: color-mix(in srgb,currentColor 18%,transparent); border-radius: 14px; padding: 6px; min-width: 0; text-align: start; cursor: pointer; }
+.personalization-option[aria-pressed=true] { border-color: var(--tg-theme-button-color,#86aee0); box-shadow: inset 0 0 0 1px var(--tg-theme-button-color,#86aee0); }
+.personalization-option:focus-visible { outline: 2px solid var(--tg-theme-button-color,#86aee0); outline-offset: 3px; }
+.personalization-sample { display: grid; align-content: center; gap: 5px; padding: 12px; height: 76px; border-radius: 9px; background: color-mix(in srgb,currentColor 8%,transparent); }
+.personalization-sample.stars { background: radial-gradient(circle at 15% 20%,#b5caff 1px,transparent 2px),radial-gradient(circle at 80% 75%,#b5caff 1px,transparent 2px),linear-gradient(135deg,#252b50,#101b30); }
+.personalization-sample i { display: block; height: 8px; border-radius: 4px; background: color-mix(in srgb,currentColor 20%,transparent); }
+.personalization-sample.stars i { background: #8496bc66; }
+.personalization-sample i:last-child { width: 65%; }
+.personalization-option-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; padding: 8px 2px 3px; overflow-wrap: anywhere; }
