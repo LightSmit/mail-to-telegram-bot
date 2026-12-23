@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { MailLoading } from '../MailLoading'
 import '../subscription-redesign.css'
 import { t } from '../i18n'
 import type { Offer, PlanId, PlanInfo } from '../plan'
@@ -53,7 +54,7 @@ export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPai
     return (
       <div className="screen">
         <ScreenHeader large title={t.tabPlan} />
-        <p className="empty">{t.loading}</p>
+        <MailLoading label={t.loading} />
       </div>
     );
   }

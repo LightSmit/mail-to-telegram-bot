@@ -534,7 +534,7 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
 
       {starredOnly && <p className="field-hint search-hint">{t.starredHint}</p>}
 
-      {error && <div className="notice notice-error">{error}</div>}
+      {error && <div className="notice notice-error state-error" role="alert"><span>{error}</span><button type="button" className="tinted" disabled={loading} onClick={() => load(0)}>{ru ? 'Повторить' : 'Retry'}</button></div>}
       {starError && <div className="notice notice-error">{starError}</div>}
 
       {!error && loading && items.length === 0 && (
@@ -580,11 +580,11 @@ export function MailboxView({ account, request, limited = false, onUpgrade, onCl
       )}
 
       {!loading && !error && items.length > 0 && visible.length === 0 && (
-        <p className="empty">{t.noAttachmentsLoaded}</p>
+        <div className="state-empty"><span className="state-empty-icon" aria-hidden="true"><Icon name={query ? 'search' : 'mail'} size={26} /></span><p>{t.noAttachmentsLoaded}</p></div>
       )}
 
       {!loading && !error && items.length === 0 && (
-        <p className="empty">{starredOnly ? t.starredEmpty : query || unreadOnly ? t.nothingFound : t.emptyFolder}</p>
+        <div className="state-empty"><span className="state-empty-icon" aria-hidden="true"><Icon name={query ? 'search' : 'mail'} size={26} /></span><p>{starredOnly ? t.starredEmpty : query || unreadOnly ? t.nothingFound : t.emptyFolder}</p></div>
       )}
 
       {limited && !error && (pageLimited || items.length === 0) && (

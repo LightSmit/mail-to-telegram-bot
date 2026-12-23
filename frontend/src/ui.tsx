@@ -170,7 +170,8 @@ export function Notice({ kind, text, onClose }: { kind: 'info' | 'ok' | 'error';
   if (!text) return null;
   return (
     <div className={`toast toast-${kind}`} role={kind === 'error' ? 'alert' : 'status'}>
-      <span>{text}</span>
+      <span className="state-toast-icon" aria-hidden="true"><Icon name={kind === 'ok' ? 'check' : kind === 'error' ? 'close' : 'pulse'} size={18} /></span>
+      <span className="state-toast-text">{text}</span>
       <button type="button" className="toast-close" aria-label={t.close} onClick={onClose}>
         <Icon name="close" size={14} />
       </button>
