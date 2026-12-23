@@ -151,6 +151,50 @@ class TelegramClient(
         }
     }
 
+    internal suspend fun sendRichEmail(
+        chatId: Long,
+        email: io.github.lightsmit.mail.RichEmail,
+        buttons: List<TelegramInlineButton>,
+    ): Long {
+        val payload = buildJsonObject {
+            put("html", email.html)
+            put("skip_entity_detection", true)
+            put("media", buildJsonArray {
+                email.images.forEach { image ->
+                    add(buildJsonObject {
+                        put("id", image.id)
+                        put("media", buildJsonObject {
+                            put("type", "photo")
+                            put("media", "attach://${image.id}")
+                        })
+                    })
+                }
+            })
+        }
+        val root = executeWithRetry("sendRichMessage", idempotent = false) {
+            httpClient.post("$baseUrl/sendRichMessage") {
+                timeout {
+                    socketTimeoutMillis = MEDIA_TIMEOUT_MILLIS
+                    requestTimeoutMillis = MEDIA_TIMEOUT_MILLIS
+                }
+                setBody(MultiPartFormDataContent(formData {
+                    append("chat_id", chatId.toString())
+                    append("rich_message", payload.toString())
+                    append("disable_notification", "true")
+                    if (buttons.isNotEmpty()) append("reply_markup", createReplyMarkup(buttons, 2, false).toString())
+                    email.images.forEach { image ->
+                        val extension = if (image.type == "image/png") "png" else "jpg"
+                        append(image.id, image.bytes, Headers.build {
+                            append(HttpHeaders.ContentType, image.type)
+                            append(HttpHeaders.ContentDisposition, "filename=\"${image.id}.$extension\"")
+                        })
+                    }
+                }))
+            }
+        }
+        return extractMessageId(root)
+    }
+
     suspend fun sendMessage(chatId: Long, text: String): Long =
         extractMessageId(submitText(chatId, text))
 

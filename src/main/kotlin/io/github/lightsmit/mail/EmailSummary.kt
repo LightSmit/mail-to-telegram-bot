@@ -18,4 +18,5 @@ data class EmailSummary(
     // Ссылка отписки из заголовков рассылки (только https)
     val unsubscribe: UnsubscribeLink? = null,
     val risks: Set<MailRisk> = emptySet(),
+    val html: String? = null,
 )

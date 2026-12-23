@@ -559,7 +559,21 @@ class MailForwardingService(
             }
 
             try {
-                if (telegramControlClient.fitsSingleTextMessage(fullCard.text)) {
+                val rich = if (chatId == account.ownerChatId && chatId > 0) {
+                    io.github.lightsmit.mail.RichEmailFormatter.format(message.html)
+                } else null
+                val richId = if (rich != null) {
+                    try {
+                        telegramControlClient.sendRichEmail(chatId, rich, buttons)
+                    } catch (exception: TelegramApiException) {
+                        if (exception.errorCode !in setOf(400, 404)) throw exception
+                        null
+                    }
+                } else null
+                if (richId != null) {
+                    textViewMessageIds[emailKey] = ActiveView(listOf(richId))
+                    deleteMessageSafely(chatId, sourceMessageId)
+                } else if (telegramControlClient.fitsSingleTextMessage(fullCard.text)) {
                     telegramControlClient.editMessageWithButtons(
                         chatId = chatId,
                         messageId = sourceMessageId,
