@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Request } from '../api'
 import { MAIL_TIMEOUT_MS, readError, setStar } from '../mailUtils'
 import { t } from '../i18n'
+import { MailLoading } from '../MailLoading'
 import { MailPreview, MessageView, StarButton, type MailItem } from '../MailboxView'
 import { showBackButton } from '../telegram'
 import type { Account } from '../types'
@@ -252,7 +253,7 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
                 {group.name && group.name !== group.email ? group.name : group.email}
               </h2>
               {group.loading ? (
-                <p className="search-group-loading">{t.searchAllSearching}</p>
+                <MailLoading label={t.searchAllSearching} />
               ) : group.error ? (
                 <div className="notice notice-error">{group.error}</div>
               ) : (
@@ -271,7 +272,7 @@ export function SearchScreen({ request, pro, mailboxes, hasForwardMailboxes, onU
                     </li>
                   ))}
                   {group.scanning && (
-                    <li className="search-scanning">{t.searchAllScanning}</li>
+                    <li className="search-scanning" role="status"><span className="ui-scan-indicator" aria-hidden="true" />{t.searchAllScanning}</li>
                   )}
                   {!group.scanning && (group.hasMore || group.partial || group.total > group.items.length) && (
                     <li>

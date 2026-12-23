@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import './App.css'
+import './ui-polish.css'
 import './interface-states.css'
 import { useTabSlide } from './useTabSlide'
 import { pulse } from './feedback'

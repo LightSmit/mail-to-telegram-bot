@@ -1,0 +1,30 @@
+/* Responsive layout and final interface polish */
+@media (min-width: 760px) {
+  .app { max-width: 960px; padding-inline: 32px; }
+  .app .screen { gap: 20px; }
+  .app .screen > * { min-width: 0; }
+  .app .home-mailboxes .group-card { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  .app .home-mailboxes .group-card > :not(.home-mailbox-card) { grid-column: 1 / -1; }
+  .app .personalization-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sheet { max-width: 620px; }
+}
+.personalization-option[aria-pressed=true]:focus-visible { box-shadow: none; outline-offset: 2px; }
+.app :is(button,a,summary):focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+.app :is(button,a,summary) { touch-action: manipulation; }
+.app .subscription-screen .perks { gap: 9px; margin-block-end: 14px; }
+.app .subscription-screen .subscription-price { min-height: 88px; }
+.ui-plan-compare { border: 1px solid var(--separator); border-radius: 20px; background: var(--card); padding: 14px; }
+.ui-plan-compare summary { cursor: pointer; font-weight: 650; padding: 6px; }
+.ui-plan-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); gap: 10px; margin-top: 12px; }
+.ui-plan-column { min-width: 0; padding: 12px; border: 1px solid var(--separator); border-radius: 14px; overflow-wrap: anywhere; }
+.ui-plan-column h3 { margin: 0 0 8px; }
+.ui-plan-column small { color: var(--link); }
+.ui-plan-column ul { padding-inline-start: 18px; font-size: 13px; }
+.ui-plan-column p { font-size: 13px; }
+.ui-compare-price { font-weight: 650; }
+.ui-scan-indicator { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--link); margin-inline-end: 8px; animation: ui-scan-pulse 1.4s ease-in-out infinite alternate; }
+@keyframes ui-scan-pulse { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .screen-enter,.screen-fade,.sky-drift,.star,.ui-scan-indicator { animation: none !important; }
+  .app *, .app *::before, .app *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}

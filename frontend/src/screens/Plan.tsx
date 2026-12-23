@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { MailLoading } from '../MailLoading'
 import '../subscription-redesign.css'
-import { t } from '../i18n'
+import { t, lang } from '../i18n'
 import type { Offer, PlanId, PlanInfo } from '../plan'
 import type { ReferralInfo } from '../ReferralSection'
 import { openInvoice, openTelegramLink } from '../telegram'
@@ -208,6 +208,24 @@ export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPai
             ) : null}
           </div>
           <p className="group-footer">{t.planStarsHint}</p>
+          <details className="ui-plan-compare">
+            <summary>{lang === 'ru' ? 'Сравнить тарифы' : 'Compare plans'}</summary>
+            <div className="ui-plan-grid">
+              {(['FREE', ...plans] as PlanId[]).map(plan => (
+                <section key={plan} className="ui-plan-column">
+                  <h3>{t.planName(plan)}</h3>
+                  {plan === info.plan && <small>{t.planNow}</small>}
+                  {plan === 'FREE' ? <p>{t.planFreeHint}</p> : (
+                    <>
+                      <ul>{(plan === 'PRO' ? t.proPerks : t.businessPerks).map(perk => <li key={perk}>{perk}</li>)}</ul>
+                      {info.offers.filter(offer => offer.plan === plan).map(offer => <p key={offer.id} className="ui-compare-price">{offer.period === 'year' ? t.offerYear(offer.stars) : t.offerMonth(offer.stars)}</p>)}
+                      <button type="button" className="tinted" onClick={() => setSelected(plan)}>{t.planName(plan)} ↑</button>
+                    </>
+                  )}
+                </section>
+              ))}
+            </div>
+          </details>
         </>
       )}
 
