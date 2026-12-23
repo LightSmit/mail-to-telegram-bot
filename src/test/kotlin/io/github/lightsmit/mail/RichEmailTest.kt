@@ -34,6 +34,19 @@ class RichEmailTest {
     }
 
     @Test
+    fun compactsNestedLayoutPairsAndPreservesLinks() {
+        val result = assertNotNull(RichEmailFormatter.format("""<blockquote><table><tr><td><table><tr><td>Date</td><td>Today</td></tr></table></td></tr><tr><td><table><tr><td style="font-size:26px">Total</td><td style="font-size:26px">10</td></tr></table></td></tr><tr><td><a href="https://example.org">Details</a></td></tr><tr><td><img src="data:image/png;base64,AQID"></td></tr></table></blockquote>"""))
+        val body = org.jsoup.Jsoup.parseBodyFragment(result.html)
+        assertTrue(body.select("table,blockquote").isEmpty())
+        assertTrue(body.text().contains("Date — Today"))
+        assertTrue(body.text().contains("Total — 10"))
+        assertEquals("Total 10", body.select("b").text())
+        assertEquals(1, body.select("a[href]").size)
+        assertEquals(1, body.select("img").size)
+        assertTrue(body.select("br").isNotEmpty())
+    }
+
+    @Test
     fun keepsMediaOutsideLayoutTables() {
         val result = assertNotNull(RichEmailFormatter.format("""<table><tr><td>Receipt</td><td><img src="data:image/png;base64,AQID"></td></tr></table>"""))
         val body = org.jsoup.Jsoup.parseBodyFragment(result.html)

@@ -65,9 +65,32 @@ internal object RichEmailFormatter {
                     cell.select("table,img,ul,ol,blockquote,hr,div,p,section,article,h1,h2,h3,h4,h5,h6").isEmpty() &&
                         !cell.hasAttr("rowspan") && !cell.hasAttr("colspan")
                 } }
+            // A one-row nested table is commonly a layout pair, not a data grid.
+            // Rendering each as a separate Telegram table creates excessive vertical padding.
+            if (grid && activeRows.size == 1 && cells.single().size == 2 &&
+                table.parent()?.closest("table") != null && cells.single().none { it.tagName() == "th" }) {
+                val pair = cells.single()
+                val line = org.jsoup.nodes.Element("p")
+                for ((index, cell) in pair.withIndex()) {
+                    if (cell.text().isBlank()) continue
+                    if (index == 1 && line.childNodeSize() > 0) line.appendText(" — ")
+                    val size = Regex("font-size\\s*:\\s*(\\d+)px", RegexOption.IGNORE_CASE)
+                        .find(cell.attr("style"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    if (size >= 23) cell.wrapInner("<b></b>")
+                    cell.childNodes().toList().forEach { line.appendChild(it) }
+                }
+                table.replaceWith(line)
+                continue
+            }
             if (!grid) {
                 for (row in activeRows) {
-                    for (cell in row.children().filter { it.tagName() in setOf("td", "th") }) cell.tagName("div")
+                    for (cell in row.children().filter { it.tagName() in setOf("td", "th") }) {
+                        val size = Regex("font-size\\s*:\\s*(\\d+)px", RegexOption.IGNORE_CASE)
+                            .find(cell.attr("style"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                        if (size >= 23 && cell.text().isNotBlank() && cell.children().isEmpty()) {
+                            cell.tagName("h3")
+                        } else cell.tagName("div")
+                    }
                     row.tagName("div")
                 }
                 table.children().filter { it.tagName() in setOf("tbody", "thead", "tfoot") }.forEach { it.tagName("div") }
@@ -82,6 +105,34 @@ internal object RichEmailFormatter {
             } else if (element.text().isBlank()) {
                 element.unwrap()
             } else element.tagName("p")
+        }
+        // Keep ordinary quotations, but avoid placing a complete structured email inside a quote card.
+        source.select("blockquote").toList().asReversed().forEach { quote ->
+            if (quote.select("img,table,h3").isNotEmpty()) quote.unwrap()
+        }
+        // Coalesce adjacent short layout paragraphs into compact lines, preserving inline markup.
+        for (parent in source.select("body,blockquote").toList()) {
+            var previous: org.jsoup.nodes.Element? = null
+            var count = 0
+            for (node in parent.childNodes().toList()) {
+                if (node is org.jsoup.nodes.TextNode && node.isBlank) continue
+                if (node !is org.jsoup.nodes.Element || node.tagName() != "p" ||
+                    node.text().length > 160 || node.select("img,br,pre,table").isNotEmpty()) {
+                    previous = null
+                    count = 0
+                    continue
+                }
+                if (previous != null && count < 6) {
+                    previous.appendElement("br")
+                    val target = previous
+                    node.childNodes().toList().forEach { target.appendChild(it) }
+                    node.remove()
+                    count++
+                } else {
+                    previous = node
+                    count = 1
+                }
+            }
         }
         val safe = Safelist.none().addTags("p", "br", "b", "strong", "i", "em", "u", "s", "del", "code", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "a", "img", "hr", "table", "tbody", "thead", "tfoot", "tr", "td", "th")
             .addAttributes("a", "href").addProtocols("a", "href", "https", "http", "mailto", "tel")
