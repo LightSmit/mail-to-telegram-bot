@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import '../subscription-redesign.css'
 import { t } from '../i18n'
 import type { Offer, PlanId, PlanInfo } from '../plan'
 import type { ReferralInfo } from '../ReferralSection'
@@ -129,10 +130,11 @@ export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPai
   const circumference = 2 * Math.PI * 23;
 
   return (
-    <div className="screen">
+    <div className="screen subscription-screen">
       <ScreenHeader large title={t.tabPlan} />
 
       <div className={`plan-hero plan-hero-${info.plan.toLowerCase()}`}>
+        <span className="subscription-emblem" aria-hidden="true"><Icon name="sparkle" size={26} /></span>
         <span className="plan-hero-label">{t.planNow}</span>
         <span className="plan-hero-name">{t.planName(info.plan)}</span>
         <span className="plan-hero-status">{statusLine(info)}</span>
@@ -163,7 +165,7 @@ export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPai
       {plans.length > 0 && (
         <>
           {plans.length > 1 && (
-            <div className="segmented" role="tablist">
+            <div className="segmented subscription-tabs" role="tablist">
               {plans.map((plan) => (
                 <button key={plan} type="button" role="tab" aria-selected={shown === plan} onClick={() => setSelected(plan)}>
                   {t.planName(plan)}
@@ -171,7 +173,8 @@ export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPai
               ))}
             </div>
           )}
-          <div className="offer-card">
+          <div className="offer-card subscription-offers">
+            <h2 className="subscription-heading">{t.planName(shown)}</h2>
             <ul className="perks">
               {perks.map((perk) => <li key={perk}><Icon name="check" size={16} />{perk}</li>)}
             </ul>
@@ -182,15 +185,16 @@ export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPai
                   <button
                     key={offer.id}
                     type="button"
-                    className={offer.period === 'month' ? 'offer primary' : 'offer tinted'}
+                    className={`offer subscription-price ${offer.period === 'month' ? 'primary' : 'tinted'}`}
                     disabled={busy !== null}
                     onClick={() => buy(offer)}
                   >
                     <span className="offer-period">
                       {offer.period === 'year' ? t.offerYear(offer.stars).split('·')[0] : t.offerMonth(offer.stars).split('·')[0]}
-                      {saving > 0 && ` · −${saving}%`}
+
                     </span>
                     <span className="offer-price">{offer.stars} ⭐</span>
+                    {saving > 0 && <span className="subscription-saving">−{saving}%</span>}
                   </button>
                 );
               })}
@@ -212,7 +216,7 @@ export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPai
             <span className="section-symbol symbol-group"><Icon name="group" size={16} /></span>
             {t.referralTitle}
           </h2>
-          <div className="group-card referral-card">
+          <div className="group-card referral-card subscription-referral">
             <div className="referral-row">
               <svg width="56" height="56" viewBox="0 0 56 56" role="img" aria-label={t.referralCount(referral.towardsNext, goal)}>
                 <circle cx="28" cy="28" r="23" fill="none" className="ring-track" strokeWidth="6" />

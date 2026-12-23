@@ -1,0 +1,28 @@
+/* Subscription and welcome screens */
+.subscription-screen .plan-hero { position:relative; isolation:isolate; overflow:hidden; padding:24px; min-height:150px; border-radius:24px; }
+.subscription-screen .plan-hero::before { content:''; position:absolute; inset:0; z-index:-1; pointer-events:none; background:radial-gradient(ellipse at 95% 0%,rgba(130,170,235,.22),transparent 65%); }
+.subscription-emblem { position:absolute; right:20px; top:20px; display:grid; place-items:center; width:48px; height:48px; border:1px solid rgba(140,170,220,.25); border-radius:16px; background:rgba(140,170,220,.12); }
+.subscription-screen .plan-hero-name { font-size:clamp(28px,6vw,36px); letter-spacing:-.035em; padding-inline-end:50px; }
+.subscription-screen .subscription-tabs { padding:5px; border-radius:18px; }
+.subscription-screen .subscription-tabs button { min-height:44px; border-radius:13px; }
+.subscription-screen .subscription-offers { padding:18px; border-radius:24px; }
+.subscription-heading { margin:0 0 14px; font-size:22px; letter-spacing:-.025em; }
+.subscription-screen .perks { display:grid; gap:12px; margin-block:0 20px; }
+.subscription-screen .perks li { display:flex; align-items:flex-start; gap:10px; line-height:1.45; }
+.subscription-screen .perks svg { flex:none; margin-top:3px; }
+.subscription-screen .subscription-offers .offer-buttons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.subscription-screen .subscription-price { position:relative; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:8px; min-width:0; min-height:100px; padding:14px; border-radius:16px; text-align:start; }
+.subscription-screen .offer-price { font-size:clamp(19px,5vw,25px); font-weight:700; }
+.subscription-screen .offer-period { font-size:13px; white-space:normal; }
+.subscription-saving { font-size:12px; font-weight:700; padding:3px 7px; border-radius:8px; background:rgba(128,170,230,.18); color:inherit; }
+.subscription-screen .trial-button { margin-top:12px; min-height:64px; border-radius:16px; }
+.subscription-screen .subscription-referral { padding:16px; border-radius:22px; }
+.subscription-screen .referral-row { gap:14px; }
+.subscription-onboarding .subscription-onb-hero { position:relative; isolation:isolate; border-radius:28px; min-height:180px; display:grid; place-items:center; background:radial-gradient(ellipse at 50% 45%,rgba(100,145,220,.18),transparent 72%); }
+.subscription-onboarding .onb-text { text-align:center; }
+.subscription-onboarding .onb-features { padding:8px 16px; border:1px solid rgba(140,160,190,.18); border-radius:22px; background:rgba(140,160,190,.06); }
+.subscription-onboarding .onb-features li { padding-block:14px; }
+.subscription-onboarding .onb-features li + li { border-top:1px solid rgba(140,160,190,.15); }
+.subscription-onboarding .onb-icon { flex:none; border-radius:13px; }
+.subscription-onboarding .bottom-actions .primary { min-height:52px; border-radius:17px; }
+@media(max-width:350px){.subscription-screen .subscription-offers .offer-buttons{grid-template-columns:1fr;}}

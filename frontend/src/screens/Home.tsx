@@ -1,3 +1,4 @@
+import '../subscription-redesign.css'
 import { useEffect, useRef, useState } from 'react'
 import '../promotion.css'
 import '../home-mailboxes.css'
@@ -18,8 +19,8 @@ export function Onboarding({ onStart }: { onStart: () => void }) {
     { icon: 'key' as const, tone: 'violet', title: t.onbF3Title, text: t.onbF3Text },
   ];
   return (
-    <div className="screen onboarding">
-      <div className="onb-hero" aria-hidden="true">
+    <div className="screen onboarding subscription-onboarding">
+      <div className="onb-hero subscription-onb-hero" aria-hidden="true">
         <svg width="200" height="140" viewBox="0 0 200 140" fill="none">
           <rect x="8" y="30" width="96" height="70" rx="12" className="onb-envelope" />
           <path d="M14 38l42 32 42-32" className="onb-envelope-flap" />
