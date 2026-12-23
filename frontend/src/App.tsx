@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import './App.css'
 import './ui-polish.css'
 import './interface-states.css'
@@ -10,7 +10,7 @@ import { lang, rememberLang, t, type Lang } from './i18n'
 import { LOGIN_TIMEOUT_MS, describeError, errorText, request, sleep } from './api'
 import { withDefaults, type MailFilters } from './mailFilters'
 import type { NotificationSettings } from './NotificationsSection'
-import { MailboxView, MessageView } from './MailboxView'
+
 import { hasPro, type PlanInfo, type PlanId } from './plan'
 import { eligibleOffer, PROMOTION_TARGET, type Promotion } from './promotion'
 import type { ReferralInfo } from './ReferralSection'
@@ -20,18 +20,36 @@ import type { Account, Forwarding, NoticeKind } from './types'
 import { Icon, Notice } from './ui'
 import { Home, Onboarding } from './screens/Home'
 import type { HomeSection } from './screens/MailDashboard'
-import { AddScreen, type AddMode } from './screens/Add'
-import { AddPassword, type PasswordForm } from './screens/AddPassword'
-import { ForwardSetup } from './screens/ForwardSetup'
-import { MailboxScreen } from './screens/Mailbox'
-import { FiltersScreen } from './screens/Filters'
-import { GroupScreen, PasswordScreen } from './screens/SubScreens'
-import { PlanScreen } from './screens/Plan'
-import { SearchScreen } from './screens/Search'
-import { AdminBroadcastScreen, AdminTab, AdminUserScreen, type AdminSection, type UserFilter } from './screens/Admin'
-import { SupportScreen } from './screens/Support'
-import { NotificationHistoryScreen } from './screens/NotificationHistory'
-import { SettingsScreen } from './screens/Settings'
+import type { AddMode } from './screens/Add'
+import type { PasswordForm } from './screens/AddPassword'
+
+
+
+
+
+
+import type { AdminSection, UserFilter } from './screens/Admin'
+
+
+
+
+const MailboxView = lazy(() => import('./MailboxView').then(module => ({ default: module.MailboxView })));
+const MessageView = lazy(() => import('./MailboxView').then(module => ({ default: module.MessageView })));
+const AddScreen = lazy(() => import('./screens/Add').then(module => ({ default: module.AddScreen })));
+const AddPassword = lazy(() => import('./screens/AddPassword').then(module => ({ default: module.AddPassword })));
+const ForwardSetup = lazy(() => import('./screens/ForwardSetup').then(module => ({ default: module.ForwardSetup })));
+const MailboxScreen = lazy(() => import('./screens/Mailbox').then(module => ({ default: module.MailboxScreen })));
+const FiltersScreen = lazy(() => import('./screens/Filters').then(module => ({ default: module.FiltersScreen })));
+const GroupScreen = lazy(() => import('./screens/SubScreens').then(module => ({ default: module.GroupScreen })));
+const PasswordScreen = lazy(() => import('./screens/SubScreens').then(module => ({ default: module.PasswordScreen })));
+const PlanScreen = lazy(() => import('./screens/Plan').then(module => ({ default: module.PlanScreen })));
+const SearchScreen = lazy(() => import('./screens/Search').then(module => ({ default: module.SearchScreen })));
+const AdminBroadcastScreen = lazy(() => import('./screens/Admin').then(module => ({ default: module.AdminBroadcastScreen })));
+const AdminTab = lazy(() => import('./screens/Admin').then(module => ({ default: module.AdminTab })));
+const AdminUserScreen = lazy(() => import('./screens/Admin').then(module => ({ default: module.AdminUserScreen })));
+const SupportScreen = lazy(() => import('./screens/Support').then(module => ({ default: module.SupportScreen })));
+const NotificationHistoryScreen = lazy(() => import('./screens/NotificationHistory').then(module => ({ default: module.NotificationHistoryScreen })));
+const SettingsScreen = lazy(() => import('./screens/Settings').then(module => ({ default: module.SettingsScreen })));
 
 type Tab = 'home' | 'plan' | 'settings' | 'admin';
 
@@ -82,6 +100,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const connecting = useRef(false);
   const accountRequest = useRef(0);
+  const accountRequestsInFlight = useRef(0);
   const [sky, setSky] = useState(loadSkyEnabled);
   // Админ-панель: раздел и фильтр людей сохраняются при переходах
   const [homeSection, setHomeSection] = useState<HomeSection>('overview');
@@ -132,8 +151,10 @@ function App() {
     return showBackButton(pop);
   }, [top, pop]);
 
-  const fetchAccounts = (silent = false): Promise<void> => {
+  const fetchAccounts = (silent = false, periodic = false): Promise<void> => {
+    if (periodic && accountRequestsInFlight.current > 0) return Promise.resolve();
     const generation = ++accountRequest.current;
+    accountRequestsInFlight.current++;
     return request('/accounts')
     .then(async (response) => {
       if (response.ok) {
@@ -149,7 +170,10 @@ function App() {
     .catch((error: unknown) => {
       if (!silent) notify('error', describeError(error));
     })
-    .finally(() => { if (generation === accountRequest.current) setLoading(false); });
+    .finally(() => {
+      accountRequestsInFlight.current--;
+      if (generation === accountRequest.current) setLoading(false);
+    });
   };
 
   const fetchPlan = (): Promise<PlanInfo | null> => request('/plan')
@@ -172,8 +196,15 @@ function App() {
     fetchPlan();
     fetchJson<ReferralInfo>('/referral', setReferral);
     fetchJson<Forwarding>('/forwarding', setForwarding);
-    const timer = setInterval(() => fetchAccounts(true), REFRESH_INTERVAL_MS);
-    return () => clearInterval(timer);
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void fetchAccounts(true, true);
+    };
+    const timer = setInterval(refreshVisible, REFRESH_INTERVAL_MS);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -594,7 +625,9 @@ function App() {
     <div className={showTabs ? 'tab-layout' : undefined}>
       {sky && <Sky />}
       <main ref={mainRef} className={showTabs ? 'app with-tabs' : 'app'}>
-        {top ? <div key={screenKey} className="screen-enter">{renderRoute(top)}</div> : <div key={tab} className="screen-fade">{renderTab()}</div>}
+        <Suspense fallback={<p className="empty" role="status">{lang === 'ru' ? 'Загрузка…' : 'Loading…'}</p>}>
+          {top ? <div key={screenKey} className="screen-enter">{renderRoute(top)}</div> : <div key={tab} className="screen-fade">{renderTab()}</div>}
+        </Suspense>
       </main>
 
       {notice && <Notice kind={notice.kind} text={notice.text} onClose={() => setNotice(null)} />}
