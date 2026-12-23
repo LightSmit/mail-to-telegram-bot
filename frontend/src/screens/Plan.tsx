@@ -210,20 +210,23 @@ export function PlanScreen({ info, preferredPlan, referral, createInvoice, onPai
           <p className="group-footer">{t.planStarsHint}</p>
           <details className="ui-plan-compare">
             <summary>{lang === 'ru' ? 'Сравнить тарифы' : 'Compare plans'}</summary>
-            <div className="ui-plan-grid">
-              {(['FREE', ...plans] as PlanId[]).map(plan => (
-                <section key={plan} className="ui-plan-column">
-                  <h3>{t.planName(plan)}</h3>
-                  {plan === info.plan && <small>{t.planNow}</small>}
-                  {plan === 'FREE' ? <p>{t.planFreeHint}</p> : (
-                    <>
-                      <ul>{(plan === 'PRO' ? t.proPerks : t.businessPerks).map(perk => <li key={perk}>{perk}</li>)}</ul>
-                      {info.offers.filter(offer => offer.plan === plan).map(offer => <p key={offer.id} className="ui-compare-price">{offer.period === 'year' ? t.offerYear(offer.stars) : t.offerMonth(offer.stars)}</p>)}
-                      <button type="button" className="tinted" onClick={() => setSelected(plan)}>{t.planName(plan)} ↑</button>
-                    </>
-                  )}
-                </section>
-              ))}
+            <div className="plan-table-scroll" tabIndex={0} role="region" aria-label={lang === 'ru' ? 'Сравнение тарифов' : 'Plan comparison'}>
+              <table className="plan-table">
+                <thead><tr><th scope="col">{lang === 'ru' ? 'Возможности' : 'Features'}</th>{(['FREE', ...plans] as PlanId[]).map(plan => <th scope="col" key={plan} className={plan === info.plan ? 'plan-current' : undefined}>{t.planName(plan)}{plan === info.plan && <small>{t.planNow}</small>}</th>)}</tr></thead>
+                <tbody>
+                  {[
+                    [lang === 'ru' ? 'Почтовые ящики' : 'Mailboxes', '1', '5', '15'],
+                    [lang === 'ru' ? 'Письма в приложении' : 'Emails in app', '20', lang === 'ru' ? 'Все' : 'All', lang === 'ru' ? 'Все' : 'All'],
+                    [lang === 'ru' ? 'Пауза и фильтр рассылок' : 'Pause and newsletter filter', '✓', '✓', '✓'],
+                    [lang === 'ru' ? 'Расширенные фильтры' : 'Advanced filters', '—', '✓', '✓'],
+                    [lang === 'ru' ? 'Поиск и папки' : 'Search and folders', '—', '✓', '✓'],
+                    [lang === 'ru' ? 'Копирование кодов' : 'Copy verification codes', '—', '✓', '✓'],
+                    [lang === 'ru' ? 'Групповой чат команды' : 'Team group chat', '—', '—', '✓'],
+                  ].map(([label, free, pro, business]) => <tr key={label}><th scope="row">{label}</th>{(['FREE', ...plans] as PlanId[]).map(plan => { const value = plan === 'FREE' ? free : plan === 'PRO' ? pro : business; return <td key={plan} className={plan === info.plan ? 'plan-current' : undefined}><span className={value === '✓' ? 'plan-included' : undefined} aria-label={value === '✓' ? (lang === 'ru' ? 'Доступно' : 'Included') : value === '—' ? (lang === 'ru' ? 'Недоступно' : 'Not included') : undefined}>{value}</span></td>; })}</tr>)}
+                  {(['month', 'year'] as const).map(period => <tr key={period}><th scope="row">{period === 'month' ? (lang === 'ru' ? 'Месяц' : 'Month') : (lang === 'ru' ? 'Год' : 'Year')}</th>{(['FREE', ...plans] as PlanId[]).map(plan => { const offer = info.offers.find(item => item.plan === plan && item.period === period); return <td key={plan} className={plan === info.plan ? 'plan-current' : undefined}>{plan === 'FREE' ? '0' : offer ? offer.stars + ' ⭐' : '—'}</td>; })}</tr>)}
+                  <tr><th scope="row">{lang === 'ru' ? 'Тариф' : 'Plan'}</th>{(['FREE', ...plans] as PlanId[]).map(plan => <td key={plan} className={plan === info.plan ? 'plan-current' : undefined}>{plan !== 'FREE' && <button type="button" className="tinted plan-table-action" onClick={() => { setSelected(plan); document.querySelector('.subscription-offers')?.scrollIntoView({ block: 'start' }); }}>{t.planName(plan)} ↑</button>}</td>)}</tr>
+                </tbody>
+              </table>
             </div>
           </details>
         </>

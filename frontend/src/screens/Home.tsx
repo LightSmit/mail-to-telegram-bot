@@ -107,7 +107,7 @@ export function Home({ accounts, loading, plan, onOpen, onAdd, onPlan, onSearch,
   const limitOffer = !loading ? limitPromotion(plan, accounts.length) : null;
   const offer = !loading ? homePromotion(plan, accounts.length) : null;
   return (
-    <div className="screen">
+    <div className="screen home-screen">
       <ScreenHeader
         large
         title={accounts.length > 0 ? (lang === 'ru' ? 'Моя почта' : 'My mail') : t.tabMailboxes}
