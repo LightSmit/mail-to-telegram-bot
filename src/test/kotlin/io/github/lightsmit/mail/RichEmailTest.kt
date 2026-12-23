@@ -37,13 +37,24 @@ class RichEmailTest {
     fun compactsNestedLayoutPairsAndPreservesLinks() {
         val result = assertNotNull(RichEmailFormatter.format("""<blockquote><table><tr><td><table><tr><td>Date</td><td>Today</td></tr></table></td></tr><tr><td><table><tr><td style="font-size:26px">Total</td><td style="font-size:26px">10</td></tr></table></td></tr><tr><td><a href="https://example.org">Details</a></td></tr><tr><td><img src="data:image/png;base64,AQID"></td></tr></table></blockquote>"""))
         val body = org.jsoup.Jsoup.parseBodyFragment(result.html)
-        assertTrue(body.select("table,blockquote").isEmpty())
-        assertTrue(body.text().contains("Date — Today"))
-        assertTrue(body.text().contains("Total — 10"))
+        assertEquals(1, body.select("table").size)
+        assertTrue(body.select("blockquote").isEmpty())
+        assertEquals("Date Today", body.select("tr")[0].text())
+        assertEquals("Total 10", body.select("tr")[1].text())
         assertEquals("Total 10", body.select("b").text())
         assertEquals(1, body.select("a[href]").size)
         assertEquals(1, body.select("img").size)
-        assertTrue(body.select("br").isNotEmpty())
+    }
+
+    @Test
+    fun groupsPairsWithoutCrossingSectionBoundaries() {
+        val result = assertNotNull(RichEmailFormatter.format("""<table><tr><td><table style="border-bottom:1px dashed #ddd"><tr><td><table><tr><td>A</td><td style="text-align:right">1</td></tr></table></td></tr><tr><td><table><tr><td>B</td><td>2</td></tr></table></td></tr></table></td></tr><tr><td><h3>Next</h3></td></tr><tr><td><table><tr><td>C</td><td>3</td></tr></table></td></tr></table>"""))
+        val body = org.jsoup.Jsoup.parseBodyFragment(result.html)
+        assertEquals(1, body.select("table").size)
+        assertEquals(2, body.select("tr").size)
+        assertEquals("right", body.select("td")[1].attr("align"))
+        assertEquals(1, body.select("hr").size)
+        assertTrue(body.text().contains("C — 3"))
     }
 
     @Test

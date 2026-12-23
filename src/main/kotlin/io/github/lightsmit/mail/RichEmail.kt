@@ -65,21 +65,16 @@ internal object RichEmailFormatter {
                     cell.select("table,img,ul,ol,blockquote,hr,div,p,section,article,h1,h2,h3,h4,h5,h6").isEmpty() &&
                         !cell.hasAttr("rowspan") && !cell.hasAttr("colspan")
                 } }
-            // A one-row nested table is commonly a layout pair, not a data grid.
-            // Rendering each as a separate Telegram table creates excessive vertical padding.
+            // Keep nested pairs until layout containers have been flattened.
             if (grid && activeRows.size == 1 && cells.single().size == 2 &&
                 table.parent()?.closest("table") != null && cells.single().none { it.tagName() == "th" }) {
-                val pair = cells.single()
-                val line = org.jsoup.nodes.Element("p")
-                for ((index, cell) in pair.withIndex()) {
-                    if (cell.text().isBlank()) continue
-                    if (index == 1 && line.childNodeSize() > 0) line.appendText(" — ")
+                table.attr("data-rich-pair", "1")
+                for (cell in cells.single()) {
                     val size = Regex("font-size\\s*:\\s*(\\d+)px", RegexOption.IGNORE_CASE)
                         .find(cell.attr("style"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
                     if (size >= 23) cell.wrapInner("<b></b>")
-                    cell.childNodes().toList().forEach { line.appendChild(it) }
+                    if (cell.attr("style").replace(" ", "").contains("text-align:right", true)) cell.attr("align", "right")
                 }
-                table.replaceWith(line)
                 continue
             }
             if (!grid) {
@@ -94,6 +89,10 @@ internal object RichEmailFormatter {
                     row.tagName("div")
                 }
                 table.children().filter { it.tagName() in setOf("tbody", "thead", "tfoot") }.forEach { it.tagName("div") }
+                val border = table.attr("style").lowercase().replace(" ", "")
+                if (Regex("border-bottom:[1-9][0-9]*px(?:solid|dashed|dotted)").containsMatchIn(border) && table.text().isNotBlank()) {
+                    table.after("<hr>")
+                }
                 table.tagName("div")
             }
         }
@@ -109,6 +108,41 @@ internal object RichEmailFormatter {
         // Keep ordinary quotations, but avoid placing a complete structured email inside a quote card.
         source.select("blockquote").toList().asReversed().forEach { quote ->
             if (quote.select("img,table,h3").isNotEmpty()) quote.unwrap()
+        }
+        // Merge consecutive layout pairs into one native table, without crossing content boundaries.
+        for (parent in source.select("body,blockquote").toList()) {
+            var group: org.jsoup.nodes.Element? = null
+            var count = 0
+            for (node in parent.childNodes().toList()) {
+                if (node is org.jsoup.nodes.TextNode && node.isBlank) continue
+                if (node !is org.jsoup.nodes.Element || !node.hasAttr("data-rich-pair")) {
+                    group = null
+                    count = 0
+                    continue
+                }
+                val row = node.select("tr").first() ?: continue
+                if (group == null || count >= 20) {
+                    group = node
+                    count = 1
+                } else {
+                    val target = group.select("tbody").first() ?: group.appendElement("tbody")
+                    target.appendChild(row)
+                    node.remove()
+                    count++
+                }
+            }
+        }
+        // A single isolated pair is better as a paragraph than a padded one-row table.
+        for (table in source.select("table[data-rich-pair]")) {
+            val rows = table.select("tr")
+            if (rows.size != 1) continue
+            val line = org.jsoup.nodes.Element("p")
+            for (cell in rows.first()!!.children()) {
+                if (cell.text().isBlank()) continue
+                if (line.childNodeSize() > 0) line.appendText(" — ")
+                cell.childNodes().toList().forEach { line.appendChild(it) }
+            }
+            table.replaceWith(line)
         }
         // Coalesce adjacent short layout paragraphs into compact lines, preserving inline markup.
         for (parent in source.select("body,blockquote").toList()) {
@@ -136,6 +170,7 @@ internal object RichEmailFormatter {
         }
         val safe = Safelist.none().addTags("p", "br", "b", "strong", "i", "em", "u", "s", "del", "code", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "a", "img", "hr", "table", "tbody", "thead", "tfoot", "tr", "td", "th")
             .addAttributes("a", "href").addProtocols("a", "href", "https", "http", "mailto", "tel")
+            .addAttributes("td", "align").addAttributes("th", "align")
             .addAttributes("img", "src").addProtocols("img", "src", "tg")
         source.outputSettings().prettyPrint(false)
         val cleaned = Jsoup.clean(source.body().html(), "", safe, org.jsoup.nodes.Document.OutputSettings().prettyPrint(false))
